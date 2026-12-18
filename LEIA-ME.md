@@ -1,5 +1,7 @@
 # Rasante
 
+[Vídeo](https://www.youtube.com/@rasanteapp) · [Demonstração no navegador](https://bjorncarioca.github.io/rasante/) · [Servidor próprio (Android)](docs/self-host.md) · [Segurança](SECURITY.md) · [Como contribuir](CONTRIBUTING.md) · [English](README.md)
+
 Você fala, ele vê a tela e faz, enquanto você ainda está falando. Roda no seu computador, com a assinatura que você já tem (Claude ou ChatGPT), com uma IA local ou com a sua chave.
 
 **Abrir:** Ctrl + Shift + Espaço, o ícone na bandeja, ou «Rasante, ativar» (ligue em Ajustes). **Interromper:** «para», Esc duas vezes, ou o botão da etiqueta. **Sair:** «Rasante, parar». **Assumir o controle:** mexa no mouse ou digite; quando você larga, ele olha de novo e continua.

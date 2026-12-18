@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rasante: talk, and your computer does it</title>
+<meta name="description" content="A voice and screen agent for Windows and Mac. You speak, it sees the screen and clicks, types and scrolls for you, with the AI you already have. Free for personal use.">
+<meta property="og:title" content="Rasante: talk, and your computer does it">
+<meta property="og:description" content="A voice and screen agent for Windows and Mac, with the AI you already have. Free for personal use.">
+<meta property="og:image" content="https://bjorncarioca.github.io/rasante/img/hero.jpg">
+<link rel="icon" href="img/simbolo.png">
+<style>
+  :root { --fundo: #140a26; --campo: #20123a; --linha: #33204f; --texto: #f7f1ff; --suave: #c9b9e3; --ambar: #ffc36b; --coral: #ff7a5c; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: radial-gradient(1200px 600px at 50% -10%, #3a1a55 0%, var(--fundo) 60%); color: var(--texto);
+         font: 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 48px 20px 64px; }
+  header { text-align: center; }
+  header img { width: 260px; max-width: 70%; }
+  h1 { font-size: clamp(28px, 5vw, 44px); margin: 18px 0 8px; letter-spacing: -.01em; }
+  h1 em { font-style: normal; color: var(--ambar); }
+  p.sub { color: var(--suave); max-width: 640px; margin: 0 auto 28px; }
+  .botoes { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-bottom: 36px; }
+  .botoes a { text-decoration: none; padding: 12px 22px; border-radius: 999px; font-weight: 600; border: 1px solid var(--linha); color: var(--texto); background: var(--campo); }
+  .botoes a.principal { background: var(--ambar); color: #1d0f33; border-color: var(--ambar); }
+  .botoes a:focus-visible { outline: 3px solid var(--coral); outline-offset: 3px; }
+  .quadro { position: relative; aspect-ratio: 16 / 9; border-radius: 16px; overflow: hidden; border: 1px solid var(--linha); box-shadow: 0 30px 80px rgba(0,0,0,.45); background: #000; }
+  .quadro iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  h2 { margin: 52px 0 6px; font-size: 24px; }
+  .nota { color: var(--suave); font-size: 15px; margin: 0 0 16px; }
+  .demo { aspect-ratio: auto; height: min(78vh, 760px); }
+  pre { background: #0c0618; border: 1px solid var(--linha); border-radius: 12px; padding: 14px 16px; overflow-x: auto; color: #e9dcff; font-size: 14px; }
+  footer { margin-top: 56px; color: var(--suave); font-size: 14px; text-align: center; }
+  footer a, .nota a { color: var(--ambar); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <img src="img/logo-escuro.png" alt="Rasante">
+    <h1>Talk, and <em>your computer does it.</em></h1>
+    <p class="sub">A voice and screen agent for Windows and Mac. You speak, it sees the screen and clicks, types and scrolls for you,
+      while you are still talking, with the AI you already have. Free for personal use.</p>
+    <div class="botoes">
+      <a class="principal" href="https://github.com/Bjorncarioca/rasante#install">Download</a>
+      <a href="#demo">Try the demo</a>
+      <a href="https://github.com/Bjorncarioca/rasante/blob/main/docs/self-host.md">Self-host</a>
+      <a href="https://github.com/Bjorncarioca/rasante">GitHub</a>
+    </div>
+  </header>
+
+  <div class="quadro">
+    <iframe src="https://www.youtube-nocookie.com/embed/videoseries?list=UU-osLMav6ownevBoegGQaCA" title="Rasante on YouTube" loading="lazy"
+      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>
+  </div>
+
+  <h2 id="demo">Try the demo</h2>
+  <p class="nota">The real bird and overlay, running in your browser over two fictional windows (interface in Portuguese).
+    Pick a state at the bottom, or press <strong>Usar meu microfone</strong> to make the light follow your voice: nothing is recorded or sent.
+    <a href="demo/">Open it full screen</a>.</p>
+  <div class="quadro demo"><iframe src="demo/" title="Rasante interactive demo" loading="lazy" allow="microphone"></iframe></div>
+
+  <h2>Install</h2>
+  <p class="nota">Windows 10 or 11, in PowerShell:</p>
+  <pre>irm https://raw.githubusercontent.com/Bjorncarioca/rasante/main/instalar.ps1 | iex</pre>
+  <p class="nota">macOS 13 or newer (Apple chip or Intel), in Terminal:</p>
+  <pre>curl -fsSL https://github.com/Bjorncarioca/rasante/releases/download/mac-1.0.1/instalar.sh | bash</pre>
+
+  <footer>
+    Free for personal use, including in your own work. Teams need a <a href="https://github.com/Bjorncarioca/rasante#license">commercial license</a>.<br>
+    Made in Belo Horizonte, Brazil, by Matheus Castro · <a href="https://www.youtube.com/@rasanteapp">YouTube</a>
+  </footer>
+</main>
+</body>
+</html>

@@ -1,0 +1,21 @@
+name: Feature
+description: Something you want to say to Rasante and have it do
+labels: [feature]
+body:
+  - type: textarea
+    id: pedido
+    attributes:
+      label: What you would say
+      placeholder: '"Every Monday at 9, open the sales report and read me the total"'
+    validations:
+      required: true
+  - type: textarea
+    id: tela
+    attributes:
+      label: What should happen on the screen
+    validations:
+      required: true
+  - type: textarea
+    id: porque
+    attributes:
+      label: Why it matters to you

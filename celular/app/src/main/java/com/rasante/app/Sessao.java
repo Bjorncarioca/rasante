@@ -86,7 +86,9 @@ public class Sessao extends Service implements Camada.Ouvinte, Ouvido.Ouvinte {
     private void comecar(Intent i) {
         ouvirProvas(); pararChamado();
         eu = this; aberta = true; saindo = false; getSystemService(NotificationManager.class).cancel(3); tentou = 0; pendente = false; pedido = i == null ? null : i.getStringExtra("pedido"); gravada = i == null ? null : i.getStringExtra("gravada"); novasMaos();
-        if (Piloto.eu != null) aoLigar(); else if (!Guarda.acesso(this, true)) { sair(""); startActivity(new Intent(this, Painel.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
+        if (Piloto.eu != null) aoLigar();
+        else if (Guarda.travado(this)) { Guarda.acesso(this, false); h.postDelayed(() -> { if (!saindo && Piloto.eu == null) Guarda.acesso(this, true); }, 700); h.postDelayed(() -> { if (camada == null) sair(""); }, 8700); }
+        else if (!Guarda.acesso(this, true)) { sair(""); startActivity(new Intent(this, Painel.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
         else h.postDelayed(() -> { if (camada == null) sair(""); }, 8000);
     }
 

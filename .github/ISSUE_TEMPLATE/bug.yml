@@ -1,0 +1,39 @@
+name: Bug
+description: Rasante did something wrong, or did not do what you asked
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Security problem? Do not open an issue: see SECURITY.md. Remove anything private (names, e-mails, keys) before sending."
+  - type: textarea
+    id: disse
+    attributes:
+      label: What you said or did
+      description: Word for word, if you can.
+      placeholder: '"Open YouTube and play some lo-fi"'
+    validations:
+      required: true
+  - type: textarea
+    id: esperado
+    attributes:
+      label: What you expected, and what happened
+    validations:
+      required: true
+  - type: dropdown
+    id: onde
+    attributes:
+      label: Platform
+      options: [Windows, macOS, Android]
+    validations:
+      required: true
+  - type: input
+    id: versao
+    attributes:
+      label: Version and AI
+      placeholder: "0.9.3, Claude Sonnet 5.5"
+  - type: textarea
+    id: diario
+    attributes:
+      label: Diary lines (optional)
+      description: If the diary is on (Settings), the lines from that moment.
+      render: json

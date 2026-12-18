@@ -1,5 +1,5 @@
 // A mesma conversa que a camada tem com a casca do computador, agora com o Android.
-window.ponte = { receber(f) { window.receba = f; }, acao(a) { window.Android && Android.acao(String(a)); }, solido() {} };
+window.ponte = { receber(f) { window.receba = f; }, acao(a) { window.Android && Android.acao(String(a)); }, solido() {}, motor() {} };      // motor: o aviso de fala tocada; no celular quem fala é o Android (Boca.java)
 // onde o dedo é nosso: só em cima dos botões que estão à vista
 setInterval(() => {
   if (!window.rasante || !window.Android) return;

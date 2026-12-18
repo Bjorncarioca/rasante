@@ -11,7 +11,7 @@ def modelos = tasks.register('modelos', Copy) { from(System.getenv('RASANTE_MODE
 android {
     namespace 'com.rasante.app'
     compileSdk 36
-    defaultConfig { applicationId 'com.rasante.app'; minSdk 34; targetSdk 36; versionCode((project.findProperty('codigo') ?: 14) as int); versionName '0.9.1'; resValue 'string', 'servidor', (project.findProperty('servidor') ?: 'https://admin.galdur.com.br/rasante/ws') }      // o único servidor a que o aplicativo obedece
+    defaultConfig { applicationId 'com.rasante.app'; minSdk 34; targetSdk 36; versionCode((project.findProperty('codigo') ?: 16) as int); versionName '0.9.3'; resValue 'string', 'servidor', (project.findProperty('servidor') ?: 'https://admin.galdur.com.br/rasante/ws') }      // o único servidor a que o aplicativo obedece
     sourceSets { main { assets.srcDirs += [layout.buildDirectory.dir('camada'), layout.buildDirectory.dir('modelos')] } }
     signingConfigs { if (!chave.isEmpty()) firme { storeFile file(chave.arquivo); storePassword chave.senha; keyAlias chave.apelido; keyPassword chave.senha } }
     def quem = chave.isEmpty() ? signingConfigs.debug : signingConfigs.firme

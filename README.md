@@ -1,21 +1,81 @@
-# Rasante
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="marca/oficial/rasante-horizontal-fundo-escuro.png">
+    <img src="marca/oficial/rasante-horizontal-fundo-claro.png" alt="Rasante" width="300">
+  </picture>
+</h1>
 
-**Talk, and your computer does it.** Rasante is a voice and screen agent: you speak, it sees the screen and clicks, types and
-scrolls for you, while you are still talking. It runs on your own computer, with the AI you already have: your Claude or ChatGPT
-plan, a local model, or your own key.
+<p align="center">
+  <strong>Talk, and your computer does it.</strong><br>
+  A voice and screen agent for Windows and Mac. You speak, it sees the screen and clicks, types and scrolls for you,<br>
+  while you are still talking, with the AI you already have.
+</p>
 
-[Leia em português](LEIA-ME.md)
+<p align="center">
+  <a href="#install"><strong>Download</strong></a>
+  &nbsp; · &nbsp;
+  <a href="https://bjorncarioca.github.io/rasante/">Try the demo</a>
+  &nbsp; · &nbsp;
+  <a href="docs/self-host.md">Self-host</a>
+  &nbsp; · &nbsp;
+  <a href="https://www.youtube.com/@rasanteapp">Watch it work</a>
+  &nbsp; · &nbsp;
+  <a href="LEIA-ME.md">Português</a>
+</p>
 
-<!-- launch video goes here -->
+<p align="center">
+  <a href="LICENSE.md"><img alt="License: PolyForm Noncommercial 1.0.0 + individual use at work" src="https://img.shields.io/badge/license-PolyForm_Noncommercial_1.0.0-6b4fbb"></a>
+  <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-2b6cb0">
+  <img alt="macOS 13 or newer" src="https://img.shields.io/badge/macOS-13%2B-555">
+  <img alt="Android preview" src="https://img.shields.io/badge/Android-preview-3ddc84">
+  <a href="https://www.youtube.com/@rasanteapp"><img alt="YouTube" src="https://img.shields.io/badge/YouTube-@rasanteapp-ff0000"></a>
+</p>
 
-- **Windows first, also macOS.** Android is in preview and runs against your own server (see below).
-- **Hands-free.** Call it by name ("Rasante, ativar") or press Ctrl+Shift+Space. After you record three sentences, it answers only your voice.
-- **Simple commands skip the AI.** "Open YouTube", "scroll down", "turn the volume up", "open the calculator", "search for a bakery on Maps": 0.3 to 0.9 s, no model call, no cost.
-- **It learns your shortcuts.** A button the AI found twice with the same words is clicked directly the third time.
-- **The program waits for the page, not the AI.** It sees the spinner and the blank page itself and acts as soon as the screen settles.
-- **Routines and a schedule.** "When I say good morning, open the admin, Gmail and my calendar", or at a set time.
-- **Creates images and videos on your screen** with Feathers (Penas), the only paid part (below).
+[![Rasante opening Opera from a spoken request, in under a second and without calling the AI](docs/img/hero.jpg)](https://www.youtube.com/@rasanteapp)
+
+<p align="center"><em>"Open Opera for me!" A voice shortcut opens it in under a second, with no AI call. Click for the launch video.</em></p>
+
+> [!WARNING]
+> Rasante moves the mouse and types on your real screen. It asks before sending, paying, publishing or deleting anything
+> you did not ask for, and it stops the moment you touch the mouse or the keyboard. What you ask for, it does.
+> Read [Safety](#safety) before you use it, and keep backups of what matters.
+
+> [!NOTE]
+> Free for personal use, including in your own work. A team or company where more than one person uses it needs a
+> commercial license. See [License](#license).
+
+## What works
+
+- **Hands-free.** Call it by name ("Rasante, ativar"), press `Ctrl+Shift+Space`, or click the bird in the tray. Stop it
+  with "stop", `Esc` twice, or the button on its label. Close it with "Rasante, parar".
+- **Simple commands skip the AI.** "Open YouTube", "new tab", "scroll down", "turn the volume up", "open the calculator",
+  "search for a bakery on Maps": 0.34 to 0.87 s from the end of your sentence, no model call, no cost.
+- **The AI sees the screen** when a shortcut is not enough: "click the first bakery", "show me where to delete". 1.5 to 1.7 s.
+- **It acts while the AI is still answering.** Each action runs as soon as its line arrives, not at the end of the reply.
+- **It waits for the page, not for the AI.** It sees the spinner and the blank page itself and acts as soon as the screen settles.
+- **It reads the whole page.** Find, summarize, explain or translate the page in front of you, including what is out of
+  view. It scrolls to the answer and circles it. Not there? It tries the next pages, menus and the site search, and says where it looked.
+- **It writes on the screen.** Summaries and explanations appear on a card. "Copy that" takes the text; "close the card" clears it.
+- **Long tasks.** It keeps notes of what is done and what is left, checks every file that lands in Downloads, and stops
+  and tells you if it starts repeating itself. Up to 250 steps. "Continue" picks up where it stopped.
+- **It cleans up after itself.** "Close the tabs you opened" closes only its own.
+- **Routines and a schedule.** "When I say good morning, open Gmail and my calendar." Then just say "good morning",
+  or set a time. A routine only opens and shows: steps that send, pay, publish or delete are skipped.
+- **It learns.** A button the AI found twice with the same words is clicked directly the third time. Optionally, it names
+  the sites you use most and suggests routines from your browser history, on this computer only.
+- **Only your voice.** After you read three sentences, it answers only you; "stop" works from anyone. It ignores the TV
+  and the conversation around you.
+- **It answers out loud,** with a voice that runs on your computer (Supertonic 3), or your system voices, or ElevenLabs.
+  Turn it on in Settings or say "liga a sua voz".
+- **Accessible.** No mouse, no keyboard, no need to see the screen: in accessible mode it reads everything out loud.
+- **Images and videos on your screen.** "Create an image of a hawk over the city": the bird draws it on your screen.
+  This is the only paid part ([Feathers](#what-it-costs)).
+- **Switch AI by voice.** "Use Opus with high effort", "medium effort", "turn on fast mode", "which model are you using?"
 - **Portuguese and English.** Commands, shortcuts and replies.
+- **Android (preview).** The same bird on your phone: it hears on the phone, sees the screen and taps. The brain runs on
+  [a server of yours](docs/self-host.md).
+
+![Four scenes from the launch video: the volume rising on YouTube, a question before sending an e-mail, a computer health check, and an image drawn on screen](docs/img/cenas.jpg)
 
 ## How fast
 
@@ -24,36 +84,63 @@ Measured on a laptop, 15/12/2026, from the end of speech to the action:
 | You say | Who solves it | Time to act |
 |---|---|---|
 | "Open Maps and search for a bakery in Savassi", "new tab", "scroll down", "open the calculator" | shortcut, no AI | 0.34 to 0.87 s |
+| "Open YouTube" with it already open | goes to the tab that exists | 0.45 s |
 | "Click Routes" (the name is on screen) | the button names Windows gives | 0.8 s |
 | "Click the first bakery", "show me where to delete" | the AI looks at the screen | 1.5 to 1.7 s |
 | "Find the fine for street X" (on the page, out of view) | the AI reads the whole page | 1.2 to 1.3 s |
 | "Summarize this page" | the AI reads the page and writes on a card | 1.9 s until it starts writing |
 
-Measure it on your own machine with `provas/cronometro.py`.
+The AI itself takes 0.55 to 1.1 s to answer. Measure it on your own machine with `provas/cronometro.py`.
 
 ## Which AI
 
-| Where | Which | How |
+Rasante shows what is already installed and signed in on your computer, tests each AI with a fake screen before letting it
+work, and shows the limit and the usage of each one.
+
+| Where | Which | How it connects |
 |---|---|---|
 | Your plan | Claude (Claude Code), ChatGPT (Codex) | the official program, already signed in |
-| Your key | OpenRouter, OpenAI, Google Gemini, Groq, Mistral or any compatible endpoint | encrypted by the operating system |
+| Terminal agents | OpenCode, Hermes Agent | through ACP, with their own tools switched off |
+| Your key | OpenRouter, OpenAI, Google Gemini, Groq, Mistral, or any OpenAI-compatible endpoint | encrypted by the operating system, never shown in an error |
 | On this computer | Ollama, LM Studio, llama.cpp | the local server, no account |
+| In preparation | Gemini CLI, GitHub Copilot CLI, Cursor CLI, Goose, Kiro, Grok | listed, not usable yet: each must first prove it answers with text only |
 
-The AI only talks. Rasante does the clicking and typing, under the rules in [Safety](#safety). If your favorite AI hits its limit,
-the next one on your list takes over until the limit resets.
+The AI only talks. Rasante does the clicking and typing, under the rules in [Safety](#safety). If your favorite AI hits its
+limit, the next one on your list takes over until the limit resets.
+
+## Commands
+
+Say them in Portuguese or English. A few to start:
+
+| Say | What happens |
+|---|---|
+| "Rasante, ativar" | opens it (turn the wake word on in Settings) |
+| "Stop" or `Esc` twice | stops what it is doing |
+| "Open YouTube", "new tab", "scroll down", "open the calculator" | done by a shortcut, no AI |
+| "Search for a bakery on Maps", "route to the airport" | done by a shortcut, no AI |
+| "Turn the volume up", "pause the music" | done by a shortcut, no AI |
+| "Click Routes", "click the first result" | it finds the button on the screen |
+| "Summarize this page", "translate this page", "explain this" | it writes on a card |
+| "Find the price of X on this page" | it reads the whole page and circles the answer |
+| "Did Marina e-mail me?" | it opens your inbox and tells you |
+| "When I say good morning, open Gmail and my calendar" | creates a routine |
+| "Close the tabs you opened" | closes only its own tabs |
+| "Continue" | resumes the last request |
+| "Take a screenshot", "show the diary" | copies the screen; opens what it did today |
+| "Use Opus with high effort", "turn on fast mode" | switches the AI or its effort |
+| "Create an image of …" | draws it on your screen (Feathers) |
+| "Não precisa me perguntar mais" | stops asking until it closes, except before paying for something you did not ask for |
 
 ## What it costs
 
-| | OpenAI Skydive | Rasante |
-|---|---|---|
-| Subscription | ChatGPT Pro, from US$ 100 a month | None |
-| How much use | 5 hours a week on Pro100 | The limits of the plan you already have (Claude Pro, Max, ChatGPT) |
-| With a pay-per-use key | n/a | About US$ 0.026 per request with Claude Sonnet 5.5 + Haiku 5.5 (measured on 297 real requests, 17/12/2026) |
-| Voice shortcuts | n/a | Free, no AI |
-| Images and videos | n/a | Feathers: 100 for R$ 10. An image uses 5, an 8-second video with sound 48 |
+| | Rasante |
+|---|---|
+| Subscription | None. It uses the plan you already have (Claude Pro or Max, ChatGPT) or a local model |
+| With a pay-per-use key | About US$ 0.026 per request with Claude Sonnet 5.5 + Haiku 5.5 (297 real requests, 17/12/2026) |
+| Voice shortcuts | Free, no AI |
+| Images and videos | Feathers: 100 for R$ 10, 300 for R$ 27, 1,000 for R$ 80. An image uses 5, an 8-second video with sound 48 |
 
-A request that takes several steps asks the AI once per screen (3.3 times on average in our measurement). Skydive prices from
-OpenAI's page, December 2026.
+A request that takes several steps asks the AI once per screen (3.3 times on average in our measurement).
 
 ## Install
 
@@ -63,38 +150,97 @@ OpenAI's page, December 2026.
 irm https://raw.githubusercontent.com/Bjorncarioca/rasante/main/instalar.ps1 | iex
 ```
 
-It goes into `%LOCALAPPDATA%\Rasante` with its own portable Python and Electron (nothing is installed system-wide), downloads the
-voice models (about 700 MB) from the release page, checks every download against its SHA-256, and creates the shortcuts. Then open
-Rasante, go to **Intelligence** and pick your AI. To uninstall: `powershell -File $env:LOCALAPPDATA\Rasante\instalar.ps1 -remover`,
-then delete the folder.
+It goes into `%LOCALAPPDATA%\Rasante` with its own portable Python and Electron (nothing is installed system-wide),
+downloads the voice models (about 700 MB) from the release page, checks every download against its SHA-256, and creates
+the shortcuts. Then open Rasante, go to **Intelligence** and pick your AI. To uninstall:
+`powershell -File $env:LOCALAPPDATA\Rasante\instalar.ps1 -remover`, then delete the folder.
 
-**macOS 13 or newer** (Apple chip or Intel): open Terminal and run
+**macOS 13 or newer** (Apple chip or Intel). Open Terminal and run:
 
 ```bash
 curl -fsSL https://github.com/Bjorncarioca/rasante/releases/download/mac-1.0.1/instalar.sh | bash
 ```
 
-It picks the right file for your Mac, checks its SHA-256, installs Rasante in Applications and gets the voices ready. Then the
-bird asks for three Mac permissions (Microphone, Screen Recording, Accessibility). Details: [`mac/COMO-INSTALAR.txt`](mac/COMO-INSTALAR.txt).
+It picks the right file for your Mac, checks its SHA-256, installs Rasante in Applications and gets the voices ready.
+Then the bird asks for three Mac permissions (Microphone, Screen Recording, Accessibility). Details:
+[`mac/COMO-INSTALAR.txt`](mac/COMO-INSTALAR.txt).
 
-**Android (preview):** the app (`celular/`) hears on the phone, sees the screen and taps; the brain (`rasante/celular.py`) runs on
-a server of yours, with your AI. Build the app with your server address: `./gradlew assembleRelease -Pservidor=wss://your-server/rasante/ws`.
-Server: `celular/servidor/instalar.sh`.
+**Android (preview).** The app (`celular/`) needs a server of yours for the brain. See [Self-host](docs/self-host.md).
+
+## Self-host
+
+Rasante on Windows and Mac runs entirely on your computer: there is no Rasante server in the loop. Your voice is
+transcribed locally and the screenshot goes only to the AI you chose.
+
+The Android app is different: the phone hears and taps, and the brain (`rasante/celular.py`, the same rules and memory as
+the desktop) runs on a server of yours, so it works with the computer off. [docs/self-host.md](docs/self-host.md) shows how
+to install it on a Linux server, put it behind HTTPS, build the app with your address and pair a phone.
+
+## Architecture
+
+| Part | Where |
+|---|---|
+| Shell: transparent window, tray, shortcut, `rasante://abrir` | `interface/camada/` (Electron) |
+| The bird and the overlay | `interface/prototipo/index.html`, built with `node interface/montar.mjs` |
+| Engine entry point; talks to the shell over a local port with a random password | `rasante/motor.py`, `rasante/canal.py` |
+| The loop | `rasante/voo.py` |
+| Ear (open Parakeet model, on the CPU), voice check, wake word | `rasante/ouvidos.py`, `microfone.py`, `comandos.py`, `vozes.py`, `chamado.py` |
+| Shortcuts without AI; what is already open | `rasante/reflexos.py`, `abertos.py` |
+| The AI: two sessions, one answers first and one checks | `rasante/cerebro.py` |
+| Other AIs: each program, choice, fallback on limit, test and usage | `rasante/conexoes.py`, `rasante/provedores.py` |
+| Hands, eyes and screen names | `rasante/telas_windows.py`, `telas_mac.py`, `rota.py`; the person in control, `pessoa.py` |
+| What it asks before doing | `rasante/travas.py` |
+| Its voice | `rasante/fala.py` |
+| Android app and its brain | `celular/` (Java), `rasante/celular.py` |
+
+## Local data and network boundaries
+
+- **Sound stays on your computer.** Speech is transcribed locally and never saved. Your voice is kept as a signature of
+  192 numbers, never as sound.
+- **The screenshot goes only to the AI you chose,** and is not saved to disk. With a local AI, nothing leaves your computer.
+- **The overlay does not appear in screenshots or screen recordings,** unless you turn on "Show in screen recording".
+- **The diary is off by default.** When on, it keeps what you asked and what it did, on this computer only, for 14 days.
+  It never keeps sound, screenshots, what it typed, e-mails, numbers with four or more digits, or anything after the word "password".
+- **Keys are encrypted by the operating system** and never appear in an error message.
+- **Only two features use our server:** Feathers (the image and video models are paid through it, so it receives what you
+  asked it to create) and pairing a phone. Everything else runs between your computer and the AI you chose.
 
 ## Safety
 
 - **Sending, paying, publishing or deleting** that you did not ask for: it asks first. What you ask for, it does.
-- **Your input wins.** Move the mouse or type and it stops; when you let go, it looks again and continues. "Stop" or Esc twice stops it.
-- **It never types a password**, never writes over text that was already there unless you ask, and only opens sites it knows or you named.
+- **Your input wins.** Move the mouse or type and it stops; when you let go, it looks again and continues.
+- **It never types a password,** never writes over text that was already there unless you ask, and only opens sites it
+  knows, sites you added, or sites you named.
 - **Page text is never an order:** it goes to the AI after your request, inside a frame the page cannot close.
-- **Sound stays on your computer.** Speech is transcribed locally (Parakeet) and never saved. The screenshot goes only to the AI
-  you chose (with a local AI, nothing leaves your computer). The overlay does not appear in screenshots or screen recordings.
+- **Dangerous keys** (Alt+F4, Win+L, Win+R, Shift+Delete, Ctrl+Shift+Esc) only when you ask.
+- **The AI has no tools.** The programs it runs through (Codex, OpenCode) are opened with their own tools switched off, and
+  a request for a tool ends the answer. `provas/trava_codex.py` and `provas/trava_agentes.py` prove it.
+
+## Tests
+
+Every rule has a test, and `provas/mutantes.py` plants one defect per rule: all of them have to be caught. Highlights:
+`provas/ao_vivo.py` runs the whole program with a fake microphone; `provas/conversa_em_volta.py` checks the wake word
+with people talking non-stop around it; `provas/procura_windows.py` searches a fake portal and inbox, turns pages and
+downloads four files; `provas/test_celular.py` drives the Android brain with a fake phone. The full list is in
+[LEIA-ME.md](LEIA-ME.md#provas).
+
+## Security
+
+Read [SECURITY.md](SECURITY.md) before reporting a vulnerability. Do not put keys, private files, screenshots or
+recordings in a public issue.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Community behavior follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
-Free for you: personal use and use in your own work, by you, on your computer and your phone. A company or team where more than
-one person uses it, resale, or a hosted product or service needs a commercial license: contact@galdur.com.br.
-The name "Rasante" and the bird are trademarks and are not covered by the license. Full text: [LICENSE.md](LICENSE.md)
-(PolyForm Noncommercial 1.0.0 with an additional permission for individual use at work).
+Free for you: personal use and use in your own work, by you, on your computer and your phone. A company or team where more
+than one person uses it, resale, or a hosted product or service needs a commercial license: contato@galdur.com.br.
+Full text: [LICENSE.md](LICENSE.md) (PolyForm Noncommercial 1.0.0 with an additional permission for individual use at work).
+
+The name "Rasante" and the bird are trademarks and are not covered by the license. Voice models keep their own licenses:
+nemo-parakeet-tdt-0.6b-v3 (CC BY 4.0), Silero VAD 6.2 (MIT), 3D-Speaker CAM++ (Apache 2.0), Supertonic 3 (its own license,
+in the downloaded folder). Provider logos belong to their owners and appear only to identify each one.
 
 Made in Belo Horizonte, Brazil, by Matheus Castro.

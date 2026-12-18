@@ -36,6 +36,14 @@ final class Guarda {
         return r;
     }
 
+    /** Consta ligado, mas o Android não ligou: depois de uma atualização ou de um encerramento à força ele marca o serviço como
+     *  travado e só religa quando o ajuste muda. Gravar o mesmo valor não muda nada: a ave sumiu depois da atualização automática
+     *  de 18/12/2026 (S24 FE, «Crashed services»), e desligar e religar resolveu. */
+    static boolean travado(Context c) {
+        if (Piloto.eu != null || !ligaSozinho(c)) return false;
+        Set<String> l = ligados(c); return l.contains(new ComponentName(c, Piloto.class).flattenToString()) || l.contains(new ComponentName(c, Piloto.class).flattenToShortString());
+    }
+
     /** Liga ou desliga só o nosso acesso à tela; o de qualquer outro aplicativo fica como está. Falso: não temos permissão, e quem liga é a pessoa. */
     static boolean acesso(Context c, boolean sim) {
         if (!ligaSozinho(c)) return false;
