@@ -4,7 +4,9 @@ import collections, datetime as dt, os, re, sqlite3, sys, threading, time
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 from .caderno import _gravar, _ler, sem_segredo
-from .reflexos import partes as comandos_em
+from . import reflexos
+from .abertos import limpo
+from .reflexos import dominio, partes as comandos_em
 from .travas import SENSIVEIS, liso, sem_perguntar
 
 DIAS = 45
@@ -31,7 +33,8 @@ PASSO_RUIM = re.compile(r"log ?in|log ?out|sign|oauth|auth|callback|redirect|con
 def historicos(casa=os.environ):
     """Os arquivos de histórico dos navegadores desta pessoa (os de motor Chromium), um por perfil."""
     a, l = Path(casa.get("APPDATA", "C:/x")), Path(casa.get("LOCALAPPDATA", "C:/x")); m = Path(casa.get("HOME", "/x")) / "Library/Application Support"
-    raiz = [m / x for x in ("Google/Chrome", "Microsoft Edge", "BraveSoftware/Brave-Browser", "Vivaldi", "com.operasoftware.OperaGX", "com.operasoftware.Opera", "Arc/User Data")] if sys.platform == "darwin" else [a / "Opera Software/Opera GX Stable", a / "Opera Software/Opera Stable", l / "Google/Chrome/User Data", l / "Microsoft/Edge/User Data", l / "BraveSoftware/Brave-Browser/User Data", l / "Vivaldi/User Data"]
+    c = Path(casa.get("XDG_CONFIG_HOME") or Path(casa.get("HOME", "/x")) / ".config")      # Linux
+    raiz = [m / x for x in ("Google/Chrome", "Microsoft Edge", "BraveSoftware/Brave-Browser", "Vivaldi", "com.operasoftware.OperaGX", "com.operasoftware.Opera", "Arc/User Data")] if sys.platform == "darwin" else [c / x for x in ("google-chrome", "chromium", "BraveSoftware/Brave-Browser", "microsoft-edge", "vivaldi", "opera")] if sys.platform.startswith("linux") else [a / "Opera Software/Opera GX Stable", a / "Opera Software/Opera Stable", l / "Google/Chrome/User Data", l / "Microsoft/Edge/User Data", l / "BraveSoftware/Brave-Browser/User Data", l / "Vivaldi/User Data"]
     return [p for r in raiz if r.exists() for p in [r / "History", *sorted(r.glob("Default/History")), *sorted(r.glob("Profile */History"))] if p.is_file()]
 
 
@@ -166,6 +169,11 @@ CRIA = re.compile(rf"(?:rasante{_E}|por favor{_E})*(?:cri[ae]r?|salv[ae]r?|mont[
 ISSO = re.compile(rf"(?:rasante{_E}|por favor{_E})*(?:salv|guard|transform|grav|faz)\w*{_E}(?:tudo )?(?:isso|isto|o que (?:eu )?(?:fiz|pedi|abri)(?: (?:agora|ate agora|hoje))?|essa sequencia|disso){_E}(?:(?:como|em|numa|na|de|uma|a|minha){_E})*rotina{_E}(?:(?:chamada|com o nome(?: de)?|de nome|do|da|de){_E})*(.+)", re.S)
 PASSOS = re.compile(rf"(?:{_E}(?:com|que|para|pra|e|ai|onde|voce)\b)*{_E}(?=(?:abr(?:e|a|ir|indo)|acess\w+|entr\w+)\b)")
 SITE = re.compile(rf"(?:rasante{_E}|por favor{_E})*(?:(?:cham[ae]|salv[ae]|guard[ae]|grav[ae])r?{_E}(?:est[ea]|ess[ea]){_E}(?:site|pagina|aba|sistema|painel){_E}(?:(?:de|como|por|com o nome(?: de)?){_E})+|(?:est[ea]|ess[ea]){_E}(?:site|pagina|sistema|painel){_E}(?:se chama|chama){_E})(.+)", re.S)
+# nota por programa (18/12/2026): «no Gmail, sempre assina Abraço, Matheus» vale só no Gmail. Sem «sempre», «nunca» ou «a partir de agora», «no Gmail, procura…» é um pedido, não uma nota
+_LUGAR, _REGRA = r"(?:no|na|nos|nas|em|pro|pra|para o|para a|dentro do|dentro da)", r"(?:sempre|nunca|jamais|toda vez|todas as vezes|a partir de agora|de agora em diante|daqui (?:para|pra) (?:a )?frente)\b"
+NOTA = re.compile(rf"(?:rasante{_E}|por favor{_E})*(?:quando (?:eu )?(?:estiver|tiver|for|abrir|usar|entrar){_E})?{_LUGAR} ([^,:]{{2,40}}?){_E}({_REGRA}.+)", re.S)
+NOTA_ANTES = re.compile(rf"(?:rasante{_E}|por favor{_E})*(?:(?:sempre|toda vez) que (?:eu )?(?:estiver|tiver|for|abrir|usar|entrar)|a partir de agora|de agora em diante|daqui (?:para|pra) (?:a )?frente){_E}{_LUGAR} ([^,:]{{2,40}})\s*[,:]\s*(.+)", re.S)      # aqui o lugar acaba na vírgula: sem ela, não se sabe onde acaba
+ESQUECE_NOTA = re.compile(rf"(?:rasante{_E}|por favor{_E})*(?:esquec[ae]|apag[ae]|tir[ae]|remov[ae]){_E}(?:(?:a|as|essa|minha|minhas|aquela){_E})?notas?{_E}(?:(?:do|da|de|dos|das|no|na|para o|para a|pro|pra){_E})+(.+)", re.S)
 ESQUECE = re.compile(rf"(?:rasante{_E}|por favor{_E})*(?:esquec[ae]|apag[ae]|tir[ae]|remov[ae]){_E}(?:(?:a|essa|minha){_E})?rotina{_E}(?:(?:do|da|de|chamada){_E})*(.+)", re.S)
 
 
@@ -175,6 +183,11 @@ def ensinou(fala):
     if len(l) != len(t) or "?" in t or sem_perguntar(t):
         return None
     fim = lambda s: s.strip(" .,;:!")
+    if m := NOTA_ANTES.fullmatch(l) or NOTA.fullmatch(l):
+        lugar, x = fim(t[m.start(1):m.end(1)]), fim(t[m.start(2):])
+        return {"que": "nota", "lugar": lugar, "texto": x[:1].upper() + x[1:300]} if _nome_bom(lugar) and len(x.split()) > 1 and sem_segredo(x) == x else None
+    if m := ESQUECE_NOTA.fullmatch(l):
+        return {"que": "esquecer_nota", "lugar": fim(t[m.start(1):])}
     if m := ISSO.fullmatch(l):
         n = fim(t[m.start(1):]); return {"que": "isso", "nome": n} if _nome_bom(n) else None
     if m := CRIA.fullmatch(l):
@@ -192,6 +205,31 @@ def ensinou(fala):
             return None
         return {"que": "recado", "texto": x[:1].upper() + x[1:300]} if len(x.split()) > 1 and sem_segredo(x) == x else None
     return None
+
+
+def notas(texto):
+    """[(programa ou site, nota)] do que está guardado: uma por linha, «Gmail = Assine Abraço, Matheus»."""
+    return [(a.strip(), b.strip()) for a, _, b in (x.partition("=") for x in str(texto or "").splitlines()[:60]) if a.strip() and b.strip()]
+
+
+def com_nota(texto, lugar, nota):
+    """O texto das notas com mais esta. A mesma nota para o mesmo lugar não se repete."""
+    l = [x for x in notas(texto) if (_pal(x[0]), _pal(x[1])) != (_pal(lugar), _pal(nota))]; return "\n".join(f"{a} = {b}" for a, b in [*l, (lugar.replace("=", " ").strip(), nota.strip())])
+
+
+def sem_nota(texto, lugar):
+    """(o texto sem as notas desse lugar, quantas saíram)."""
+    l = notas(texto); f = [x for x in l if _pal(x[0]) != _pal(lugar)]; return "\n".join(f"{a} = {b}" for a, b in f), len(l) - len(f)
+
+
+def notas_daqui(texto, janela, site=""):
+    """As notas que valem na janela da frente: [(lugar, nota)]. O lugar casa com palavras inteiras do título (sem o nome do navegador: senão «Google» valeria em qualquer aba do Chrome),
+    ou com o domínio na barra: o lugar escrito como endereço, ou o nome de um site conhecido («Gmail» é mail.google.com)."""
+    t, s = f" {_pal(limpo(janela))} ", str(site or "").lower().removeprefix("www.")
+    def casa(lugar):
+        p = _pal(lugar); d = dominio(reflexos.SITES.get(p, "") or ("https://" + lugar.strip().lower() if re.fullmatch(r"[\w-]+(?:\.[\w-]+)+", lugar.strip()) else ""))
+        return bool(p) and f" {p} " in t or bool(d and s) and s == d[0]      # o endereço inteiro: «Google» não vale no Gmail, que é mail.google.com
+    return [(a, b) for a, b in notas(texto) if casa(a)][:8]
 
 
 def _nome_bom(n):

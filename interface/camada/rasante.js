@@ -9,7 +9,7 @@ class Rasante {
   this.icone=d=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+d+'"/></svg>'
   raiz.innerHTML=`<button class="r-ave" aria-label="Configurar Rasante" title="Clique duas vezes para configurar" hidden></button>
    <div class="r-topo" hidden>
-   <div class="r-tag r-vidro"><span class="r-led" aria-hidden="true"></span><span class="r-titulo" role="status"></span>
+   <div class="r-tag r-vidro"><span class="r-led" aria-hidden="true"></span><span class="r-titulo" role="status"></span><span class="r-modo" hidden></span>
    <button class="r-tecla" aria-label="Digitar pedido" title="Digitar pedido">${this.icone('M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2ZM6 9h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 12h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M8 15h8')}</button>
    <form hidden><input aria-label="Pedido" autocomplete="off" placeholder="O que você quer fazer?"><button class="r-bola r-enviar" aria-label="Enviar pedido">${this.icone('M12 19V5m-6 6 6-6 6 6')}</button></form>
    <button class="r-bola r-parar" aria-label="Parar" title="Parar"></button></div>
@@ -20,7 +20,7 @@ class Rasante {
    <div class="r-escolha" hidden><button class="r-pode">Pode</button><button class="r-meio" hidden></button><button class="r-nao">Não</button>
    <span class="r-tempo"><i></i><span></span></span></div></section>`
   const el=s=>raiz.querySelector(s)
-  for(const s of ['topo','led','titulo','tecla','parar','leg','aviso','texto','escolha','pode','meio','nao','tempo','folha','copiar','fechar','obra','abrir','largar'])this[s]=el('.r-'+s)
+  for(const s of ['topo','led','titulo','modo','tecla','parar','leg','aviso','texto','escolha','pode','meio','nao','tempo','folha','copiar','fechar','obra','abrir','largar'])this[s]=el('.r-'+s)
   this.moldura=el('.r-obra-moldura');this.obraDito=el('.r-obra-dito')
   this.abrir.onclick=()=>this.aoResponder('abrir-obra');this.largar.onclick=()=>{this.apagarObra();this.aoResponder('obra-fechada')}
   this.form=el('form');this.input=el('input')
@@ -126,6 +126,7 @@ class Rasante {
    }
    case 'fala':this.fala=m.ligada;if(this.fala||this.titulo.textContent==='Falando')this.titulo.textContent=this.fala?'Falando':this.tarefa||nomes[this.estado]||'';break
    case 'legenda':this.frase(m,t);break
+   case 'modos':this.modo.hidden=!(m.privado||m.professor);this.modo.textContent=[m.privado&&'Privado',m.professor&&'Professor'].filter(Boolean).join(' · ');this.modo.title=m.privado?'A IA só vê a janela da frente':'Eu só mostro: quem faz é você';break
    case 'voar':{
     this.voar(m,t);break
    }

@@ -1,0 +1,118 @@
+RASANTE NO LINUX (PRÉVIA)
+
+Prévia honesta: funciona em computador de 64 bits (Intel/AMD) numa sessão X11.
+Wayland NÃO entra nesta prévia: lá um programa não fotografa a tela nem mexe
+no mouse dos outros sem passar pelo portal do sistema. Numa sessão Wayland o
+Rasante avisa e não abre. No Ubuntu, na tela de entrada, toque na engrenagem e
+escolha «Ubuntu em Xorg».
+
+
+1. O QUE O SISTEMA PRECISA TER
+
+   Rode primeiro, de dentro da pasta do Rasante:
+
+     bash linux/instalar.sh --conferir
+
+   Ele só olha e diz o que falta, sem baixar nada. No Ubuntu e no Debian,
+   o de costume é:
+
+     sudo apt install xdotool xclip x11-xserver-utils pulseaudio-utils \
+                      libxtst6 libxss1 python3-venv curl unzip
+
+   Para que serve cada um:
+     xdotool            escrever texto (qualquer letra, com acento)
+     xclip              «copia isso» e «tira um print»
+     x11-xserver-utils  saber onde fica cada monitor (xrandr)
+     pulseaudio-utils   o microfone (serve também pw-record, do PipeWire,
+                        ou arecord, do alsa-utils)
+     libxtst6, libxss1  mexer no mouse e no teclado, e saber há quanto tempo
+                        ninguém toca no computador
+     python3-venv       o ambiente Python só do Rasante
+   Opcionais: playerctl («pausa a música»), maim ou imagemagick (foto da
+   tela, se a biblioteca de imagens não conseguir sozinha).
+
+   Nenhuma biblioteca Python nova: o Rasante usa as mesmas do Windows
+   (requisitos.txt), com as versões presas e conferidas.
+
+
+2. INSTALAR
+
+     git clone https://github.com/Bjorncarioca/rasante
+     cd rasante
+     bash linux/instalar.sh
+
+   Ele monta tudo dentro da própria pasta: o ambiente Python, o Electron
+   (a janela transparente da ave) e as vozes (uns 700 MB), e confere cada
+   download pela impressão digital (SHA-256). Depois cria o comando
+   «rasante» e o atalho no menu. Nada vai para o sistema.
+
+   Para tirar: bash linux/instalar.sh --remover, e apague a pasta.
+
+
+3. SANDBOX
+
+   Se o Rasante não abrir e reclamar do «chrome-sandbox» (comum no Ubuntu
+   24.04), o jeito seguro é dar ao ajudante do Electron a permissão que ele
+   pede, uma vez:
+
+     sudo chown root:root linux/electron/chrome-sandbox
+     sudo chmod 4755 linux/electron/chrome-sandbox
+
+   Não use «--no-sandbox»: ele desliga uma proteção do Electron.
+
+
+4. O QUE FUNCIONA NA PRÉVIA
+
+   - Ouvir (no próprio computador, como no Windows), pensar com a mesma IA,
+     falar.
+   - Foto da tela para a IA, do monitor da janela da frente.
+   - Mouse (o voo da ave, clique, clique duplo, rolar) e teclado (teclas,
+     combinações e texto com acento).
+   - Você no controle: mexeu no mouse, clicou ou digitou, ele pausa; Esc
+     duas vezes encerra.
+   - Abrir site (navegador padrão) e programa do menu (pelo nome em
+     português, quando o programa tem); voltar à janela de um programa que
+     já está aberto; «fecha o que você abriu» (só as janelas que ele abriu).
+   - As regras de sempre: perguntar antes de enviar, pagar, publicar ou
+     apagar o que você não pediu; Alt+F4, Super+L, Shift+Delete só se você
+     mandar; Ctrl+Alt+Backspace, Ctrl+Alt+F1 a F12, Alt+F2 e Ctrl+Alt+T
+     nunca.
+   - Outros programas no comando (MCP), como no Windows.
+
+
+5. O QUE AINDA NÃO FUNCIONA (E COMO ELE FICA DO LADO SEGURO)
+
+   No Windows, o Rasante lê o nome de cada botão, o campo em foco, o texto
+   da página e o endereço na barra (UI Automation). Nesta prévia ele não lê
+   nada disso. Por isso:
+   - «Clica em Rotas» sem IA (pelo nome do botão), «acha a multa» lendo a
+     página e «resume esta página» pelo texto não existem: a IA olha a foto.
+   - Para voltar a um site aberto ele precisaria conferir o endereço na
+     barra; como não lê, abre em outra aba.
+   - Campo de senha: ele não sabe o tipo do campo. Não digita quando o nome
+     da janela fala de entrar, senha, desbloqueio, chaveiro ou sudo, nem
+     quando o seu pedido fala de senha, PIN ou código. Mesmo assim: senha,
+     digite você.
+   - Enter numa conversa (WhatsApp, Telegram...) aberta no navegador:
+     sem saber se o foco está na caixa de mensagem, ele pergunta antes.
+   - Delete fora de um campo de texto: pergunta antes.
+   - A ave aparece na foto que vai para a IA (no Windows e no Mac ela fica
+     de fora).
+   - Dois monitores: a foto é a do monitor da janela da frente; não foi
+     provado com dois de verdade.
+   - A casca (Electron) não foi provada no Linux. A janela transparente
+     precisa de um compositor (o GNOME e o KDE têm); a parte que deixa o
+     clique passar não avisa quando o mouse está em cima, então os botões
+     da ave podem não responder ao mouse. A voz, o Esc duas vezes e
+     «Rasante, parar» continuam valendo.
+   - Abrir junto com o sistema, «Rasante, ativar» com ele fechado e o
+     aviso do Galdur Transcript: não provados no Linux.
+
+
+6. PROVAS
+
+     python3 -X utf8 provas/test_linux.py
+
+   Com X de verdade (ou Xvfb) e xdotool, a prova clica, aperta tecla e
+   escreve com acento numa janela do «xev», e confere que mexer no mouse
+   pausa e Esc duas vezes encerra.

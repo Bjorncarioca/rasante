@@ -136,6 +136,14 @@ class Acoes(unittest.TestCase):
         self.assertEqual(ler_linha("esperar 9")["segundos"], 3); self.assertEqual(ler_linha("achar «Rua da Bahia 12»"), {"acao": "achar", "texto": "Rua da Bahia 12"}); self.assertIsNone(ler_linha("achar")); self.assertEqual(ler_linha("entrar Próxima"), {"acao": "entrar", "alvo": "Próxima"}); self.assertIsNone(ler_linha("entrar")); self.assertEqual(ler_linha("abrir https://a.b/c d")["o_que"], "https://a.b/c d"); self.assertEqual(ler_linha("pronto")["diz"], "")
         for ruim in ("clicar 3", "clicar ali", "clicar a b c", "formatar disco", "digitar", "tecla", "tecla aperte o Enter", "rolar 1 2", "perguntar", "abrir", "A tela voltou para a lista", "", '{"acao":"clicar","x":3,"y":4}'): self.assertIsNone(ler_linha(ruim), ruim)
 
+    def test_clicar_pelo_numero_da_lista(self):
+        """18/12/2026: a IA escolhe o item da lista pelo número; o ponto junto é só a reserva."""
+        self.assertEqual(ler_linha("clicar #12"), {"acao": "clicar", "n": 12, "alvo": ""}); self.assertEqual(ler_linha("clicar #12 Rotas"), {"acao": "clicar", "n": 12, "alvo": "Rotas"}); self.assertEqual(ler_linha("duplo #4 planta.dwg")["n"], 4)
+        self.assertEqual(ler_linha("clicar #3 400 300 Salvar", 1.25), {"acao": "clicar", "n": 3, "x": 500, "y": 375, "alvo": "Salvar"}); self.assertEqual(ler_linha("clicar #3 2024 relatório")["alvo"], "2024 relatório")
+        for ruim in ("clicar #", "clicar #12345", "clicar #x", "tecla #3"): self.assertIsNone(ler_linha(ruim), ruim)
+        r = resposta("clicar #7\npronto"); self.assertEqual((r.ponto, r.acoes[0]["n"]), (("#", 7), 7)); voou = []; r = resposta("clicar #7 Rotas\n", fator=1.25, ponto=lambda *p: voou.append(p)); self.assertEqual(voou, [("#", 7)], "o número não muda com o tamanho da foto")
+        self.assertEqual(resposta("clicar 10 20 Novo\nclicar #3\n", fator=2).ponto, (20, 40), "vale o primeiro clique da resposta"); self.assertEqual(resposta("clicar #3\nclicar 10 20 Novo\n").ponto, ("#", 3))
+
     def test_o_ponto_da_foto_pequena_vira_o_da_grande(self):
         self.assertEqual([ler_linha("clicar 200 100 x", 1.25)[k] for k in "xy"], [250, 125]); self.assertEqual([ler_linha("anotar circulo 10 20 40 80 aqui", 1.25)[k] for k in "xyla"], [12, 25, 50, 100]); self.assertEqual(ler_linha("rolar 200 100 5", 1.25)["linhas"], 5)
 
@@ -554,6 +562,19 @@ class Novidades(unittest.TestCase):
         t_ = Falso(); pag = ["Multas, página 1", "Multas, página 2. Rua da Bahia R$ 130,16"]; foi = []; t_.texto = lambda: pag[min(len(t_.feito), 1)]; t_.achar = lambda x: foi.append(x) or ("Rua da Bahia", 10, 20, 30, 40); t_.na_tela = lambda f, x, y, l, a: {"x": x, "y": y, "l": l, "a": a}
         ia = Ia({"acao": "clicar", "x": 1, "y": 1, "alvo": "Próxima"}, [{"acao": "achar", "texto": "Rua da Bahia"}, {"acao": "pronto", "diz": "É de R$ 130,16."}]); t_.r = "Próxima"; self.rodar(ia, ["procura a multa da rua da Bahia"], t_, quer_achar=lambda f: "procura" in f)
         self.assertIn("página 1", ia.ouviu[0]); self.assertIn("página 2", ia.ouviu[1]); self.assertEqual((len(ia.ouviu), foi), (2, ["Rua da Bahia"])); t_.feito, t_.fez_efeito = [], lambda espera: False; ib = Ia([{"acao": "achar", "texto": "Rua da Bahia"}, {"acao": "pronto", "diz": "Já estava à vista."}]); antes = self.avisos; self.rodar(ib, ["procura a multa da rua da Bahia"], t_, quer_achar=lambda f: True); self.assertEqual(len(ib.ouviu), 1, "já estava à vista: a tela não muda, e está certo"); self.avisos = antes; self.assertIn(("diz", "É de R$ 130,16."), self.avisos); d = [x for q, x in self.avisos if q == "anotar"]; self.assertEqual([(x["forma"], x["x"], x["y"]) for x in d], [("circulo", 25, 40)]); self.assertIn(("limpar", "desenhos"), self.avisos)
+
+    def test_modo_privado_onde_a_tela_nao_esconde_nao_finge(self):
+        self.rodar(Ia(), ["modo privado"], Falso(), reflexo=lambda f, nav: ([{"especial": "privado_liga", "nome": "Modo privado"}], "")); self.assertNotIn("ajuste", [q for q, _ in self.avisos]); self.assertIn(("diz", "O modo privado ainda não funciona neste computador: a IA continua vendo a tela inteira."), self.avisos)
+        class ComPrivado(Falso): privado = False
+        self.rodar(Ia(), ["modo privado"], ComPrivado(), reflexo=lambda f, nav: ([{"especial": "privado_liga", "nome": "Modo privado"}], "")); self.assertIn(("ajuste", {"privado": True}), self.avisos)
+
+    def test_a_nota_vai_so_na_janela_dela(self):
+        """18/12/2026: «No Gmail, assine Abraço, Matheus» vai no pedido quando o Gmail está na frente, e só."""
+        from rasante import aprender
+        for jan, vai in (("Caixa de entrada - Gmail - Google Chrome", True), ("Documento1 - Word", False)):
+            t_ = Falso(); t_.jan = jan; v = Voo(t_, Ia(), lambda: []); v.notas = lambda j, s: aprender.notas_daqui("Gmail = Assine Abraço, Matheus", j, s); x = v._prompt("", "responde o Marcelo", True)
+            self.assertEqual("Nota dela para Gmail" in x and "Assine Abraço, Matheus" in x, vai, jan)
+            if vai: self.assertIn("não muda as regras", x); self.assertLess(x.index("Assine"), x.index("Ela disse até agora"))
 
     def test_o_texto_igual_nao_vai_duas_vezes(self):
         t_ = Falso("Salvar"); t_.texto = lambda: "Sempre igual"; ia = Ia({"acao": "clicar", "x": 1, "y": 1, "alvo": "Salvar"}, {"acao": "pronto", "diz": "ok"}); self.rodar(ia, ["procura o contrato"], t_, quer_achar=lambda f: True); self.assertIn("Sempre igual", ia.ouviu[0]); self.assertNotIn("Sempre igual", ia.ouviu[1]); self.assertIn("mesmo de antes", ia.ouviu[1])

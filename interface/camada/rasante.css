@@ -33,6 +33,7 @@ html,body{margin:0;background:transparent}
 .r-raiz .r-enviar{background:linear-gradient(140deg,#bc43af,#673ee3)}
 .r-leg{max-width:min(640px,94vw);padding:6px 14px 7px;color:#f2eafa;background:#211234de;border:1px solid #ffffff38;font-size:16px;text-align:center;border-radius:20px;box-shadow:0 3px 16px #2016351c;white-space:nowrap;overflow:hidden}
 .r-tag{position:relative;z-index:1}
+.r-modo{flex:none;font-size:12px;font-weight:600;line-height:1;padding:5px 9px;border-radius:999px;background:rgba(121,60,206,.92);color:#fff;white-space:nowrap}
 .r-leg span{display:inline-block}
 .r-folha{position:absolute;right:28px;top:50%;transform:translateY(-50%);width:min(460px,calc(100vw - 32px));max-height:min(74vh,760px);display:flex;flex-direction:column;border-radius:24px;pointer-events:auto}
 .r-folha-texto{overflow:auto;overscroll-behavior:contain;padding:22px 24px 8px;font-size:17px;line-height:1.5;color:#22153a;scrollbar-width:thin;overflow-wrap:anywhere}

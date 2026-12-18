@@ -7,7 +7,7 @@
 
 <p align="center">
   <strong>Talk, and your computer does it.</strong><br>
-  A voice and screen agent for Windows and Mac. You speak, it sees the screen and clicks, types and scrolls for you,<br>
+  A voice and screen agent for Windows and Mac (Linux in preview). You speak, it sees the screen and clicks, types and scrolls for you,<br>
   while you are still talking, with the AI you already have.
 </p>
 
@@ -28,6 +28,7 @@
   <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-2b6cb0">
   <img alt="macOS 13 or newer" src="https://img.shields.io/badge/macOS-13%2B-555">
   <img alt="Android preview" src="https://img.shields.io/badge/Android-preview-3ddc84">
+  <img alt="Linux preview, X11 only" src="https://img.shields.io/badge/Linux_(X11)-preview-f0b400">
   <a href="https://www.youtube.com/@rasanteapp"><img alt="YouTube" src="https://img.shields.io/badge/YouTube-@rasanteapp-ff0000"></a>
 </p>
 
@@ -51,6 +52,14 @@
 - **Simple commands skip the AI.** "Open YouTube", "new tab", "scroll down", "turn the volume up", "open the calculator",
   "search for a bakery on Maps": 0.34 to 0.87 s from the end of your sentence, no model call, no cost.
 - **The AI sees the screen** when a shortcut is not enough: "click the first bakery", "show me where to delete". 1.5 to 1.7 s.
+- **Buttons by number.** With the screenshot, the AI gets a numbered list of the buttons, links and fields in the window
+  in front (name, role, rectangle) and answers "clicar #12". Before clicking, Rasante reads item 12 again on the screen:
+  same name, same role, same place. If it changed, it does not click blindly; the AI looks again. Pixel clicks remain for
+  what is not in the list (an image, a map).
+- **It works without taking your mouse.** A listed button, link, checkbox, tab or drop-down that the program itself can
+  press (UI Automation) is pressed from the inside, and an empty field gets its text the same way: your pointer stays where
+  it is. List rows, files, double clicks and anything not in the list still use the mouse. Move the mouse and it stops.
+  Settings → "Trabalhar sem mexer no meu mouse" (on by default). Windows.
 - **It acts while the AI is still answering.** Each action runs as soon as its line arrives, not at the end of the reply.
 - **It waits for the page, not for the AI.** It sees the spinner and the blank page itself and acts as soon as the screen settles.
 - **It reads the whole page.** Find, summarize, explain or translate the page in front of you, including what is out of
@@ -59,6 +68,16 @@
 - **Long tasks.** It keeps notes of what is done and what is left, checks every file that lands in Downloads, and stops
   and tells you if it starts repeating itself. Up to 250 steps. "Continue" picks up where it stopped.
 - **It cleans up after itself.** "Close the tabs you opened" closes only its own.
+- **Notes per program.** "No Gmail, sempre assina Abraço, Matheus" becomes a note that only applies in Gmail; it goes
+  to the AI with your request only when that program or site is in front (window title or address bar), as a preference
+  that does not change the safety rules. Manage them in Memory → "Notas por programa ou site", or say "esquece a nota do Gmail".
+- **Teacher mode.** Say "modo professor" and whatever the AI would do becomes pointing: the bird flies to the button,
+  circles it and writes what to do ("Click «Search», type «bakery» and press Enter"), one step per request. You do it;
+  "e agora?" shows the next step. It never clicks, types or presses a key, not even through a shortcut. "Sai do modo
+  professor" (or closing Rasante) turns it off; the label shows "Professor".
+- **Private mode.** Say "modo privado" (or Settings → Privacidade): the screenshot sent to the AI shows only the window
+  in front and the menus it opened; the rest of the screen is black. "Sai do modo privado" turns it off; the bird's
+  label shows "Privado" while it is on. Windows.
 - **Routines and a schedule.** "When I say good morning, open Gmail and my calendar." Then just say "good morning",
   or set a time. A routine only opens and shows: steps that send, pay, publish or delete are skipped.
 - **It learns.** A button the AI found twice with the same words is clicked directly the third time. Optionally, it names
@@ -74,8 +93,23 @@
 - **Portuguese and English.** Commands, shortcuts and replies.
 - **Android (preview).** The same bird on your phone: it hears on the phone, sees the screen and taps. The brain runs on
   [a server of yours](docs/self-host.md).
+- **Other agents can drive it (MCP).** Claude Code, Codex and Cursor send requests to the Rasante open on your computer
+  through its MCP server. Their requests follow the same rules, and only you confirm sending, paying, publishing or
+  deleting. See [Other agents in control](#other-agents-in-control-mcp).
+- **Linux (preview, X11 only).** Screen, mouse, keyboard, voice and the same AI; no button names, page text or address bar
+  yet, so it stays on the safe side where a rule depends on them. See [Platforms](#platforms).
 
 ![Four scenes from the launch video: the volume rising on YouTube, a question before sending an e-mail, a computer health check, and an image drawn on screen](docs/img/cenas.jpg)
+
+## Platforms
+
+| Platform | Status | What it reads on the screen | Notes |
+|---|---|---|---|
+| Windows 10 and 11 | Full | Button names, the focused field, page text and the address bar (UI Automation) | Its home: everything above |
+| macOS 13 or newer | Full | The same, through Accessibility | Asks for Microphone, Screen Recording and Accessibility |
+| Android | Preview | The screen tree from the app | The brain runs on [a server of yours](docs/self-host.md) |
+| Linux, X11 session | Preview | Only the screenshot and the window titles | Mouse and keys through libX11/libXtst, text through `xdotool`; no Python packages beyond `requisitos.txt`. It asks before Enter in a chat, never types where the window or your request mentions a password, and opens a new tab instead of reusing one. The bird shows in the AI's screenshot, and the Electron shell has not been proven on Linux. [`linux/COMO-INSTALAR.txt`](linux/COMO-INSTALAR.txt) |
+| Linux, Wayland session | Not supported | | Wayland does not let an app capture the screen or move the pointer without the system portal; Rasante says so and does not open |
 
 ## How fast
 
@@ -125,11 +159,72 @@ Say them in Portuguese or English. A few to start:
 | "Did Marina e-mail me?" | it opens your inbox and tells you |
 | "When I say good morning, open Gmail and my calendar" | creates a routine |
 | "Close the tabs you opened" | closes only its own tabs |
+| "No Gmail, sempre assina Abraço, Matheus" / "Esquece a nota do Gmail" | a note that applies only in Gmail / deletes it |
+| "Modo privado" / "Sai do modo privado" | the AI sees only the window in front / the whole screen again |
+| "Modo professor" / "Sai do modo professor" | it only points and writes what to do; you click / back to normal |
 | "Continue" | resumes the last request |
 | "Take a screenshot", "show the diary" | copies the screen; opens what it did today |
 | "Use Opus with high effort", "turn on fast mode" | switches the AI or its effort |
 | "Create an image of …" | draws it on your screen (Feathers) |
 | "Não precisa me perguntar mais" | stops asking until it closes, except before paying for something you did not ask for |
+
+## Other agents in control (MCP)
+
+Claude Code, Codex and Cursor can send requests to the Rasante that is open on your computer, through a small MCP server
+(`rasante/mcp.py`, JSON-RPC over stdio, written by hand: no extra dependency). Three tools:
+
+| Tool | What it does |
+|---|---|
+| `pedir(texto)` | A request, in words, as you would say it. It enters as one of your requests and returns what Rasante did and answered. Still working, or waiting for you? It returns the request number |
+| `estado(pedido?)` | Open or closed, busy or free, what the bird's label shows; with a number, follows that request |
+| `parar()` | Stops what Rasante is doing, like the stop button, and drops the requests still waiting |
+
+- **How it is reached.** While open, Rasante writes a local port and a secret drawn at every start to `portaria.json` in its
+  data folder (`%APPDATA%\Rasante`, `~/Library/Application Support/Rasante` or `~/.config/Rasante`), readable only by your
+  user. Closed, the file is gone and the tools answer that it is closed ("O Rasante está fechado neste computador"). Only connections from this computer, only with the secret.
+- **In front of you.** The bird opens if it was closed, and its label shows "Pedido de fora (Claude Code): …" while it works (the prefix is fixed: the name is chosen by the caller). Opened
+  only for that and you did not touch it? It closes after 25 s.
+- **Never on top of yours.** An outside request waits until you stop talking, your request is done and any question on the
+  screen is answered. Close Rasante in the middle and the outside request does not go on in the background.
+- **Same rules, and the yes is yours.** Text from another program is not you talking: "send", "delete", "yes" or "don't ask
+  me again" written by an agent are not orders nor answers. The question on screen says whose request it is, and only your
+  "pode" (spoken or the button) goes ahead. Your own "don't ask me again" covers your requests, not outside ones. An outside
+  request also cannot create a routine, save a note or switch the AI.
+- **To turn it off:** `"outros_programas": false` in `config.json` in the data folder.
+
+Add it (replace the paths with your install; `PYTHONPATH` is the Rasante folder):
+
+```powershell
+# Claude Code on Windows
+claude mcp add rasante -e PYTHONPATH="$env:LOCALAPPDATA\Rasante" -- "$env:LOCALAPPDATA\Rasante\.venv\Scripts\python.exe" -m rasante.mcp
+```
+
+```bash
+# Claude Code on a Mac
+claude mcp add rasante -e PYTHONPATH=/Applications/Rasante.app/Contents/Resources/app -- /Applications/Rasante.app/Contents/Resources/app/python/bin/python3 -m rasante.mcp
+# Claude Code on Linux (your git clone)
+claude mcp add rasante -e PYTHONPATH="$HOME/rasante" -- "$HOME/rasante/.venv/bin/python" -m rasante.mcp
+```
+
+Codex (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.rasante]
+command = 'C:\Users\YOU\AppData\Local\Rasante\.venv\Scripts\python.exe'
+args = ["-m", "rasante.mcp"]
+env = { PYTHONPATH = 'C:\Users\YOU\AppData\Local\Rasante' }
+tool_timeout_sec = 120
+```
+
+Cursor (`~/.cursor/mcp.json`):
+
+```json
+{ "mcpServers": { "rasante": { "command": "C:\\Users\\YOU\\AppData\\Local\\Rasante\\.venv\\Scripts\\python.exe", "args": ["-m", "rasante.mcp"], "env": { "PYTHONPATH": "C:\\Users\\YOU\\AppData\\Local\\Rasante" } } } }
+```
+
+Without `PYTHONPATH`, the file path works too: `<python> <Rasante folder>/rasante/mcp.py`. `pedir` waits up to 50 s for the
+end (`esperar_s` changes it); for longer work, follow with `estado(pedido=…)`. Proven with a fake MCP client that speaks the
+same protocol (`provas/test_mcp.py`); not yet with the real Claude Code, Codex and Cursor.
 
 ## What it costs
 
@@ -167,6 +262,15 @@ Then the bird asks for three Mac permissions (Microphone, Screen Recording, Acce
 
 **Android (preview).** The app (`celular/`) needs a server of yours for the brain. See [Self-host](docs/self-host.md).
 
+**Linux (preview, X11 only).** From a clone of this repository:
+
+```bash
+bash linux/instalar.sh --conferir   # only tells what the system is missing (xdotool, xclip...), downloads nothing
+bash linux/instalar.sh              # its own Python environment, Electron and the voices, inside the folder, every download checked
+```
+
+What works and what does not yet: [`linux/COMO-INSTALAR.txt`](linux/COMO-INSTALAR.txt).
+
 ## Self-host
 
 Rasante on Windows and Mac runs entirely on your computer: there is no Rasante server in the loop. Your voice is
@@ -188,8 +292,9 @@ to install it on a Linux server, put it behind HTTPS, build the app with your ad
 | Shortcuts without AI; what is already open | `rasante/reflexos.py`, `abertos.py` |
 | The AI: two sessions, one answers first and one checks | `rasante/cerebro.py` |
 | Other AIs: each program, choice, fallback on limit, test and usage | `rasante/conexoes.py`, `rasante/provedores.py` |
-| Hands, eyes and screen names | `rasante/telas_windows.py`, `telas_mac.py`, `rota.py`; the person in control, `pessoa.py` |
+| Hands, eyes and screen names | `rasante/telas_windows.py`, `telas_mac.py`, `telas_linux.py` (preview), `rota.py`; the person in control, `pessoa.py`; chosen per system in `rasante/__init__.py` |
 | What it asks before doing | `rasante/travas.py` |
+| Other agents in control: the MCP server and where the engine answers | `rasante/mcp.py`, `rasante/portaria.py` |
 | Its voice | `rasante/fala.py` |
 | Android app and its brain | `celular/` (Java), `rasante/celular.py` |
 
@@ -202,6 +307,8 @@ to install it on a Linux server, put it behind HTTPS, build the app with your ad
 - **The diary is off by default.** When on, it keeps what you asked and what it did, on this computer only, for 14 days.
   It never keeps sound, screenshots, what it typed, e-mails, numbers with four or more digits, or anything after the word "password".
 - **Keys are encrypted by the operating system** and never appear in an error message.
+- **The MCP door is local.** While open, Rasante listens on a port of this computer only, behind a secret drawn at every
+  start and stored in a file only your user can read.
 - **Only two features use our server:** Feathers (the image and video models are paid through it, so it receives what you
   asked it to create) and pairing a phone. Everything else runs between your computer and the AI you chose.
 
@@ -212,7 +319,10 @@ to install it on a Linux server, put it behind HTTPS, build the app with your ad
 - **It never types a password,** never writes over text that was already there unless you ask, and only opens sites it
   knows, sites you added, or sites you named.
 - **Page text is never an order:** it goes to the AI after your request, inside a frame the page cannot close.
-- **Dangerous keys** (Alt+F4, Win+L, Win+R, Shift+Delete, Ctrl+Shift+Esc) only when you ask.
+- **Dangerous keys** (Alt+F4, Win+L, Win+R, Shift+Delete, Ctrl+Shift+Esc) only when you ask. On Linux,
+  Ctrl+Alt+Backspace, Ctrl+Alt+F1 to F12, Alt+F2 and Ctrl+Alt+T never.
+- **Other programs never confirm for you.** A request from Claude Code, Codex or Cursor (MCP) goes through the same rules,
+  and sending, paying, publishing or deleting waits for your own "pode".
 - **The AI has no tools.** The programs it runs through (Codex, OpenCode) are opened with their own tools switched off, and
   a request for a tool ends the answer. `provas/trava_codex.py` and `provas/trava_agentes.py` prove it.
 

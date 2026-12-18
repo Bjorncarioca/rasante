@@ -1,5 +1,5 @@
 // O painel do Rasante. Só fala com a casca pela `ponte`: quem quiser mostrar este painel em outro lugar (o Admin) entrega outra `ponte` com as mesmas funções.
-const CAMPO = { diario: 'diario2', abertura: 'aberturaLigada' }, C = ['velocidade', 'abertura', 'veu', 'legenda', 'pronto', 'gravar', 'chamar', 'so_eu', 'diario', 'aprender', 'falar', 'voz_rapidez'], el = (k) => $(CAMPO[k] || k);
+const CAMPO = { diario: 'diario2', abertura: 'aberturaLigada' }, C = ['velocidade', 'abertura', 'veu', 'legenda', 'pronto', 'gravar', 'chamar', 'so_eu', 'diario', 'aprender', 'falar', 'voz_rapidez', 'sem_mouse', 'privado'], el = (k) => $(CAMPO[k] || k);
 const ABAS = ['inicio', 'penas', 'agenda', 'fluxo', 'diario', 'rotinas', 'sites', 'memoria', 'ia', 'voz', 'ajustes', 'passeio'], DESENHOS = {}, OUVINTES = [];      // cada tela mora no seu arquivo: lá ela diz como se desenha e o que quer ouvir do motor
 let abrir; const pronto = new Promise((r) => { abrir = r; });      // os ajustes já foram lidos
 let cfg = {}, tecla = '', sabe = {}, dias = [], aba = '';
@@ -194,6 +194,14 @@ function pintarMemoria() {
 }
 $('somarRecado').onsubmit = async (e) => { e.preventDefault(); const t = $('rTexto').value.trim().replace(/\s+/g, ' '); if (!t) return; await guardar(escrita.recados([...lista.recados().filter((r) => pal(r.texto) !== pal(t)), { texto: t }])); e.target.reset(); avisar('Guardado.'); pintar(); };
 
+// ── notas por programa ou site: valem só quando ele está na frente ──
+const notasDe = () => linhas(cfg.notas).map(dupla).filter(([l, n]) => l && n), notasTexto = (l) => l.map(([a, b]) => `${a} = ${b}`).join('\n');
+function pintarNotas() {
+  const l = notasDe(); $('listaNotas').replaceChildren(...l.map(([lugar, nota], i) => { const li = novo('li'), d = novo('div'); d.append(novo('p', '', nota), novo('small', '', 'Só em ' + lugar)); li.append(d, botao('t', 'Tirar', async () => { const antes = cfg.notas; await guardar({ notas: notasTexto(l.filter((_, j) => j !== i)) }); pintar(); avisar('Tirei.', async () => { await guardar({ notas: antes }); pintar(); }); }, `Tirar a nota de ${lugar}: ${nota}`)); return li; }));
+  if (!l.length) $('listaNotas').append(novo('li', 'vazio', 'Nenhuma ainda. Diga «no Gmail, sempre assina Abraço, Matheus», ou escreva abaixo.'));
+}
+$('somarNota').onsubmit = async (e) => { e.preventDefault(); const lugar = $('nLugar').value.replace(/=/g, ' ').trim().replace(/\s+/g, ' '), nota = $('nTexto').value.trim().replace(/\s+/g, ' '); if (!pal(lugar) || !nota) return; await guardar({ notas: notasTexto([...notasDe(), [lugar, nota]]) }); e.target.reset(); avisar(`Guardado, só para ${lugar}.`); pintar(); };
+
 // ── diário ──
 function pintarDiario() {
   const L = $('lista'), busca = pal($('achaDiario').value); L.replaceChildren(); $('apagar').hidden = !dias.length;
@@ -223,10 +231,10 @@ async function salvar(k) { await guardar({ [k]: valor(k) }); avisar('Salvo'); }
 const pintarMinhaVoz = (tem) => { $('esquecer').hidden = !tem; $('gravarVoz').textContent = tem ? 'Ensinar de novo' : 'Ensinar a minha voz'; $('minhaVozDiz').textContent = tem ? 'Ele já conhece a sua voz.' : 'Ele ainda não conhece a sua voz: obedece a qualquer pessoa.'; $('minhaVozDiz').classList.toggle('bom', !!tem); };
 $('gravarVoz').onclick = () => ponte.chegada('voz'); $('chamarAve').onclick = () => ponte.chegada('');
 $('esquecer').onclick = async () => { await ponte.voz('esquecer'); avisar('Esqueci. Agora ele ouve qualquer pessoa.'); pintarMinhaVoz(false); };
-Object.assign(DESENHOS, { inicio: () => { pintarInicio(); pintarLimite(); }, rotinas: pintarRotinas, sites: pintarSites, memoria: pintarMemoria, diario: pintarDiario });
+Object.assign(DESENHOS, { inicio: () => { pintarInicio(); pintarLimite(); }, rotinas: pintarRotinas, sites: pintarSites, memoria: () => { pintarMemoria(); pintarNotas(); }, diario: pintarDiario });
 ponte.receber((m) => {
   for (const f of OUVINTES) f(m);
-  if (m.tipo === 'aba') mostrar(m.aba); if (m.tipo === 'aprendido' || m.tipo === 'situacao') atualizar();
+  if (m.tipo === 'aba') mostrar(m.aba); if (m.tipo === 'aprendido' || m.tipo === 'situacao' || m.tipo === 'ajustado') atualizar();
 });
 
 // ── como usar ──

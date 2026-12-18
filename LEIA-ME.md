@@ -23,12 +23,16 @@ A própria IA leva de 0,55 a 1,1 s para responder; abaixo disso não dá com a a
 
 ## O que ele faz além de clicar
 
+- **Botões por número** (18/12/2026): junto com a foto, a IA recebe a lista numerada dos botões, links e campos da janela da frente (nome, papel e lugar) e responde «clicar #12». Antes de clicar, ele relê o item 12 na tela: o mesmo nome, o mesmo papel, o mesmo lugar. Mudou? Não clica às cegas: a IA olha de novo. O clique por ponto continua para o que não está na lista (imagem, mapa). No Windows.
+- **Sem tirar o seu mouse** (18/12/2026, Ajustes → «Trabalhar sem mexer no meu mouse», ligado de fábrica): o item da lista que o próprio programa sabe apertar (botão, link, caixa de marcar, opção, aba, lista de escolha) é apertado por dentro, e o campo vazio recebe o texto do mesmo jeito; o seu ponteiro fica onde está e a ave vai até lá do mesmo jeito. Linha de lista, arquivo, dois cliques e o que não está na lista vão com o mouse, como sempre. Mexeu no mouse, ele para. No Windows.
 - **Usa o que já está aberto:** a janela do programa, a aba do site, e a mesma aba para uma pesquisa nova. Outra, só com «nova» ou «outra».
 - **Escreve na tela:** resumo, explicação, tradução da página inteira. «Copia isso» leva o texto; «fecha o cartão» limpa.
 - **Procura de verdade:** lê a página inteira, rola até o achado e circula. Não está ali? Segue pelas próximas páginas, menus e busca do site antes de dizer que não achou, e diz onde olhou.
 - **Tarefa longa:** anota o que já fez e o que falta, confere cada arquivo que chega em Downloads e não se fecha no meio. Até 250 passos; se ficar repetindo a mesma coisa, para e avisa. «Continua» retoma de onde parou.
 - **Lembra da conversa:** o que você pediu e o que ele respondeu vale até fechar, mesmo quando a conversa com a IA é trocada por trás. Fechou, sumiu.
 - **Desfaz a bagunça:** «fecha as abas que você abriu» fecha só as dele. Na dúvida (você mexeu enquanto abria, ou duas abas nasceram juntas), não conta como dele.
+- **Modo professor** (18/12/2026): «modo professor» e o que a IA faria vira apontar: a ave voa até o botão, circula e escreve o que fazer («Clique em «Busca», digite «padaria» e aperte Enter»), um passo por pedido; quem faz é você. «E agora?» mostra o próximo. Nunca clica, digita nem aperta tecla, nem por atalho: as mãos ficam travadas por baixo também. «Sai do modo professor» (ou fechar o Rasante) volta ao normal; a etiqueta da ave mostra «Professor» enquanto vale.
+- **Nota por programa** (18/12/2026): «No Gmail, sempre assina Abraço, Matheus» vira uma nota que só vale no Gmail; «esquece a nota do Gmail» apaga. Também se escrevem em Memória → «Notas por programa ou site». A nota vai para a IA junto com o pedido só quando aquele programa ou site está na frente (pelo nome no título da janela, sem o nome do navegador, ou pelo endereço na barra), como preferência sua: as regras de perguntar antes continuam. Sem «sempre», «nunca» ou «a partir de agora», «no Gmail, procura…» é pedido, não nota.
 - **Rotinas:** «quando eu disser bom dia, abre o admin, o gmail e a agenda». Depois é só dizer «bom dia». Também se escrevem em Rotinas, e podem ter hora marcada. Passo que envia, paga, publica ou apaga é ignorado: rotina só abre e mostra.
 - **Se preenche sozinho** (Ajustes → «Montar rotinas e sites pelo que eu uso»): lê o endereço, o título e a hora das páginas no histórico do navegador, só neste computador, dá nome aos sites que você mais usa e sugere rotinas pelo que se repete. Banco, página de senha e janela anônima ficam de fora.
 - **Aprende caminhos:** o botão que a IA acertou duas vezes com as mesmas palavras, na terceira vai direto.
@@ -73,11 +77,55 @@ Em Inteligência, o Rasante mostra o que já está instalado e conectado neste c
 - Só abre site conhecido, site seu (painel → Sites) ou site que você disse o nome.
 - Alt+F4, Win+L, Win+R, Shift+Delete e Ctrl+Shift+Esc ele só aperta se você mandar («fecha o Word», «bloqueia o computador»).
 - O som é transcrito aqui mesmo e não vai para o disco. A foto da tela vai para a IA que você escolheu (com uma IA local, não sai do computador) e não vai para o disco. A camada que você vê não aparece na foto nem em gravação de tela. Para mostrar o Rasante num vídeo, ligue «Aparecer na gravação de tela» (botão direito no ícone da bandeja) e grave a tela inteira: a foto da IA continua sem ela (`rasante/lente.py`).
+- **Modo privado** (18/12/2026): «modo privado» (ou Ajustes → Privacidade) e a foto que vai para a IA mostra só a janela da frente e o que ela abriu por cima (menu, lista); o resto da tela sai preto, e na área de trabalho sai tudo preto. «Sai do modo privado» volta ao normal. A etiqueta da ave mostra «Privado» enquanto está ligado. No Windows.
 - Frase em outra língua é ignorada (`rasante/idioma.py`): é o que o transcritor escreve quando ouve barulho ou uma conversa em inglês. Comando seu que saiu escrito em inglês passa, se o som lembrar um comando. A lista `rasante/estrangeiras.txt` deriva das contagens do FrequencyWords (hermitdave) e segue a licença delas, CC BY-SA 4.0; o resto do código, não.
 - O **diário** vem desligado. Ligado, guarda o que você pediu, o que ele fez e o tempo, só neste computador, por 14 dias; depois fica só a contagem do dia, por 400 dias. Não guarda som, foto, o que outra pessoa falou, o que ele digitou, e-mail, número com quatro algarismos ou mais, nem o que vem depois da palavra «senha».
 - Pedido de procurar, resumir ou explicar leva à IA o texto inteiro da página da frente, também o que está fora da vista.
 - O texto de uma página nunca é ordem: vai à IA depois do seu pedido, dentro de uma moldura que a página não consegue fechar.
 - Qualquer página pode pedir ao navegador para abrir `rasante://abrir`. O navegador pergunta antes, e o link só abre o Rasante: não leva pedido nenhum.
+- **Pedido de outro programa (MCP) é pedido, não ordem sua:** passa pelas mesmas regras, e enviar, pagar, publicar ou apagar esperam o seu «pode», falado ou no botão. Quem chamou não confirma por você, não libera nada e não ensina nada (veja abaixo).
+
+## Outros programas no comando (MCP)
+
+O Claude Code, o Codex e o Cursor podem mandar pedidos ao Rasante que está aberto neste computador, pelo servidor MCP dele (`rasante/mcp.py`, sem nenhuma biblioteca a mais). Três ferramentas: **`pedir(texto)`** (entra como um pedido seu e devolve o que ele fez e respondeu; se ainda estiver fazendo, ou esperando você, devolve o número para acompanhar), **`estado(pedido?)`** (aberto, ocupado, o que a etiqueta mostra, e o andamento daquele pedido) e **`parar()`** (como o botão de parar).
+
+- **Onde ele atende:** aberto, o Rasante escreve numa porta desta máquina e num segredo sorteado a cada abertura, em `portaria.json`, na pasta de dados (`%APPDATA%\Rasante`, `~/Library/Application Support/Rasante` ou `~/.config/Rasante`), legível só pelo seu usuário. Fechado, o arquivo sai, e quem chamar ouve «O Rasante está fechado neste computador». Só aceita conexão desta máquina, e só com o segredo.
+- **Na sua frente:** a ave abre, se estava fechada, e a etiqueta mostra «Pedido de fora (Claude Code): …» enquanto ele trabalha; o começo é fixo, porque o nome quem escolhe é quem chama. Abriu só para isso e você não usou? Fecha sozinha em 25 s.
+- **Nunca por cima do seu:** o pedido de fora espera você terminar de falar, o seu pedido acabar e a pergunta na tela ser respondida. Fechou o Rasante no meio? O pedido de fora não continua escondido: volta como «não fez».
+- **As mesmas regras, e o sim é seu:** para o Rasante, o texto que veio de fora não é você falando. «Envia», «apaga», «pode», «não precisa perguntar mais» escritos por outro programa não valem como ordem nem como resposta; a pergunta aparece na tela dizendo de quem é o pedido («Pedido de outro programa (Claude Code), não seu. …»), e só o seu «pode» (falado ou no botão) faz. O seu «não precisa me perguntar mais» vale para os SEUS pedidos, não para os de fora. Pedido de fora também não cria rotina, não guarda recado e não troca a IA.
+- **Para desligar:** `"outros_programas": false` no `config.json` da pasta de dados.
+
+Para adicionar (troque o caminho pelo da sua instalação; o `PYTHONPATH` é a pasta do Rasante):
+
+```powershell
+# Claude Code, no Windows
+claude mcp add rasante -e PYTHONPATH="$env:LOCALAPPDATA\Rasante" -- "$env:LOCALAPPDATA\Rasante\.venv\Scripts\python.exe" -m rasante.mcp
+```
+
+```bash
+# Claude Code, no Mac
+claude mcp add rasante -e PYTHONPATH=/Applications/Rasante.app/Contents/Resources/app -- /Applications/Rasante.app/Contents/Resources/app/python/bin/python3 -m rasante.mcp
+# Claude Code, no Linux (a pasta do git clone)
+claude mcp add rasante -e PYTHONPATH="$HOME/rasante" -- "$HOME/rasante/.venv/bin/python" -m rasante.mcp
+```
+
+Codex (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.rasante]
+command = 'C:\Users\VOCE\AppData\Local\Rasante\.venv\Scripts\python.exe'
+args = ["-m", "rasante.mcp"]
+env = { PYTHONPATH = 'C:\Users\VOCE\AppData\Local\Rasante' }
+tool_timeout_sec = 120
+```
+
+Cursor (`~/.cursor/mcp.json`):
+
+```json
+{ "mcpServers": { "rasante": { "command": "C:\\Users\\VOCE\\AppData\\Local\\Rasante\\.venv\\Scripts\\python.exe", "args": ["-m", "rasante.mcp"], "env": { "PYTHONPATH": "C:\\Users\\VOCE\\AppData\\Local\\Rasante" } } } }
+```
+
+Sem `PYTHONPATH`, também serve o caminho do arquivo: `<python> <pasta do Rasante>/rasante/mcp.py`. O `pedir` espera até 50 s pelo fim (`esperar_s` muda); demorou mais, `estado(pedido=…)` acompanha.
 
 ## No celular (Android)
 
@@ -116,8 +164,9 @@ Um aplicativo à parte (`celular/`), com a mesma ave. Ele ouve no próprio apare
 | As outras IAs: conversa com cada programa, escolha, troca no limite, prova e uso | `rasante/conexoes.py`, `rasante/provedores.py`; a lista é `interface/camada/provedores.json` |
 | O que ele aprende com o uso (sites e rotinas) | `rasante/aprender.py` |
 | Painel: início, inteligência, agenda, fluxo, rotinas, sites | `interface/camada/configurar.*`, `painel-*.js`, `agenda.js`; abertura, `abertura.js` |
-| Mãos, olhos e nomes da tela | `rasante/telas_windows.py`, `rota.py`; a pessoa no controle, `pessoa.py` |
+| Mãos, olhos e nomes da tela | `rasante/telas_windows.py`, `rota.py`; a pessoa no controle, `pessoa.py`; no Mac, `telas_mac.py`; no Linux (prévia), `telas_linux.py` e `microfone_linux.py` (a escolha é em `rasante/__init__.py`) |
 | O que pergunta antes | `rasante/travas.py` |
+| Outros programas no comando (MCP) | `rasante/mcp.py` (o servidor, por stdio); `rasante/portaria.py` (onde o motor atende); o pedido de fora no laço, `voo.DeOutroPrograma` |
 
 ## Instalar
 
@@ -142,11 +191,19 @@ curl -fsSL https://github.com/Bjorncarioca/rasante/releases/download/mac-1.0.1/i
 Ele escolhe o arquivo certo para o seu Mac, confere a impressão digital, instala em Aplicativos e deixa as vozes prontas. Depois a
 ave pede as três licenças do Mac (Microfone, Gravação de Tela, Acessibilidade). Detalhes: `mac/COMO-INSTALAR.txt`.
 
+**Linux (PRÉVIA, só X11; Wayland não entra):** de dentro da pasta (`git clone`), `bash linux/instalar.sh --conferir` diz o que falta
+no sistema (`xdotool`, `xclip`…) e `bash linux/instalar.sh` monta tudo dentro da própria pasta, com cada download conferido. Ele vê
+a tela, mexe o mouse e o teclado, ouve e pensa como no Windows, mas não lê o nome dos botões, o campo em foco, o texto da página nem
+o endereço na barra: onde a regra depende disso, fica do lado seguro (pergunta antes de Enter num chat, não digita onde se fala de
+senha, abre em outra aba). A ave aparece na foto da IA, e a casca (Electron) não foi provada no Linux. Tudo em `linux/COMO-INSTALAR.txt`.
+
 ## Provas
 
 | Prova | O que garante |
 |---|---|
 | `provas/test_*.py` | regras, laço, motor, atalhos e ouvido, sem tela |
+| `provas/test_mcp.py` | um cliente MCP de mentira abre `python -m rasante.mcp` e conversa com o motor inteiro: entra, o segredo errado cai, pedido de enviar sem o seu sim não passa, o «pode» de outro programa não vale, sem o Rasante aberto a resposta é clara |
+| `provas/test_linux.py` | o Linux com um X de mentira (as mãos, Esc, a pessoa no controle, as teclas proibidas) e o laço do lado seguro; com X de verdade (ou Xvfb) e `xdotool`, clica, aperta tecla e escreve com acento numa janela do `xev` |
 | `provas/conversa_por_perto.py` | com a IA de verdade: conversa alheia vira silêncio, pedido vira ação |
 | `provas/test_celular.py` | o motor do celular com um aparelho de mentira ligado de verdade: quem entra, onde toca, o que pergunta, quando para |
 | `provas/chegada.cjs` | a ave entra voando pela esquerda, pousa no meio e sai inteira pela direita, quadro a quadro |
@@ -158,13 +215,16 @@ ave pede as três licenças do Mac (Microfone, Gravação de Tela, Acessibilidad
 | `celular/provas/ProvaLocal.java` | o nome e o que se faz sem internet, sem Android |
 | `provas/procura_windows.py` | num portal e num e-mail de mentira: achar, virar páginas, baixar quatro arquivos, nenhuma pergunta à toa |
 | `provas/navegar_windows.py` | trocar de endereço na mesma aba: cai na barra, nunca na página nem por cima do que você escrevia |
+| `provas/botoes_windows.py` | numa página de prova: a lista numerada que a IA recebe, o item relido antes do clique, o número velho que não se clica depois que a página mudou, botão, link, caixa e campo apertados sem o ponteiro sair do lugar, a foto do modo privado só com a janela da frente, e o modo professor apontando sem apertar |
 | `provas/quem_fala.py` | vozes de verdade: quanto da sua passa e quanto das outras é barrado |
 | `provas/barulho.py` | comandos falados com ventilador, batidas e conversa ao fundo |
 | `provas/comandos_voz.py` | comandos curtos falados: 60 de 90 certos sozinho, 79 com a segunda pergunta pelo som |
 | `provas/seguranca_windows.py`, `camada_windows.py`, `pagina_windows.py` | na tela de verdade, só em janelas que a prova abriu |
 | `provas/cronometro.py` | os tempos acima, com fala gravada e navegador de prova; para se houver gente usando a máquina ou som tocando nela |
 
-Ainda não conferido: dois monitores de verdade; voz de gente em sala com barulho (as falas de `barulho.py` são sintéticas).
+Ainda não conferido: dois monitores de verdade; voz de gente em sala com barulho (as falas de `barulho.py` são sintéticas); o Linux numa
+área de trabalho de verdade (provado no Xvfb do WSL, sem gerenciador de janelas, sem a casca e sem microfone de verdade); o MCP com
+o Claude Code, o Codex e o Cursor de verdade (provado com um cliente MCP de mentira que fala o mesmo protocolo).
 
 ## Marcas
 

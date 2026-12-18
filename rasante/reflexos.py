@@ -43,6 +43,10 @@ ESPECIAIS = [(re.compile(PEDE + r"(?:fecha|feche|fechar)(?: (?:tudo|todas|todos|
              (re.compile(PEDE + r"(?:minimiza|minimize|minimizar|abaixa|esconde|esconder)(?: (?:a|essa|esta|isso))?(?: (?:janela|tela|programa))?"), "minimizar", "Minimizando"),
              (re.compile(PEDE + r"(?:(?:pode )?(?:fala|falar|fale|responde|responder|responda)(?: comigo| em voz alta| falando| com (?:a )?(?:sua |tua )?voz| alto)+|(?:liga|ligar|ativa|ativar|volta|usa|usar)(?: a| o| as)? (?:sua |tua )?(?:voz|fala|respostas? faladas?)|quero (?:ouvir|escutar) (?:a )?(?:sua|tua) voz)"), "voz_liga", "Ligando a minha voz"),
              (re.compile(PEDE + r"(?:(?:desliga|desligar|tira|tirar|sem)(?: a| o| as)? (?:sua |tua )?(?:voz|fala|respostas? faladas?)|nao fala(?: mais| nada)?|(?:so|somente) (?:escreve|na tela|por escrito)|responde (?:so )?(?:por escrito|na tela|escrevendo))"), "voz_desliga", "Só escrevendo"),
+             (re.compile(PEDE + r"(?:(?:liga|ligar|ligue|ativa|ativar|ative|entra|entrar|entre|usa|usar|use|coloca|poe|bota|vai|volta)(?: (?:no|em|o|pro|para o|pra o))? )?modo (?:de )?(?:privado|privacidade|sigilo)(?: (?:ligado|ativado|por favor))?"), "privado_liga", "Modo privado"),
+             (re.compile(PEDE + r"(?:desliga|desligar|desligue|desativa|desativar|desative|sai|sair|saia|tira|tirar|tire|para|chega|sem)(?: (?:do|o|de|da|com o))? modo (?:de )?(?:privado|privacidade|sigilo)"), "privado_desliga", "Saindo do modo privado"),
+             (re.compile(PEDE + r"(?:(?:liga|ligar|ligue|ativa|ativar|ative|entra|entrar|entre|usa|usar|use|coloca|poe|bota|vai|volta)(?: (?:no|em|o|pro|para o|pra o))? )?modo (?:de )?(?:professor|professora|ensino|aula)(?: (?:ligado|ativado|por favor))?"), "professor_liga", "Modo professor"),
+             (re.compile(PEDE + r"(?:desliga|desligar|desligue|desativa|desativar|desative|sai|sair|saia|tira|tirar|tire|para|chega|sem)(?: (?:do|o|de|da|com o))? modo (?:de )?(?:professor|professora|ensino|aula)"), "professor_desliga", "Saindo do modo professor"),
              (re.compile(PEDE + r"(?:abre|abra|abrir|mostra|mostre|ver)(?: as| minhas| suas| o)? (?:penas|saldo de penas)(?: do rasante)?"), "painel_penas", "Abrindo as Penas"),
              (re.compile(PEDE + r"(?:abre|abra|abrir|mostra|mostre)(?: as| a| suas| tuas)? (?:vozes|opcoes de voz|parte de voz|parte da voz)(?: do rasante| sua| dele)?"), "painel_voz", "Abrindo as vozes"),
              (re.compile(PEDE + r"(?:abre|abra|abrir|mostra|mostre)(?: os| as)? (?:seus |suas |teus |tuas )?(?:ajustes|configuracoes|configuracao)(?: do rasante)?"), "painel_ajustes", "Abrindo os ajustes"),
@@ -141,6 +145,26 @@ def do_mac(pastas=("/Applications", "/Applications/Utilities", "/System/Applicat
     por = {Path(v).stem: v for v in n.values()}; return {**n, **{k: por[v] for k, v in NO_MAC.items() if v in por}}
 
 
+LINUX = ("/usr/share/applications", "/usr/local/share/applications", "~/.local/share/applications", "/var/lib/flatpak/exports/share/applications", "~/.local/share/flatpak/exports/share/applications", "/var/lib/snapd/desktop/applications")
+
+
+def do_linux(pastas=LINUX, lingua=("pt_BR", "pt")):
+    """{nome: arquivo .desktop} dos programas do Linux: o nome em português, se o programa tem, e o de sempre. Os escondidos («NoDisplay») ficam de fora."""
+    n = {}
+    for p in pastas:
+        for f in sorted(Path(os.path.expanduser(p)).glob("*.desktop")):
+            try:
+                t = f.read_text(encoding="utf-8", errors="replace").split("\n[", 1)[0]
+            except OSError:
+                continue
+            if re.search(r"^(?:NoDisplay|Hidden)\s*=\s*true", t, re.M | re.I) or not re.search(r"^Type\s*=\s*Application", t, re.M):
+                continue
+            for c in [*(f"Name[{x}]" for x in lingua), "Name"]:
+                if (m := re.search(rf"^{re.escape(c)}\s*=\s*(.+)$", t, re.M)) and (nome := " ".join(re.findall(r"[a-z0-9]+", liso(m[1])))) and not re.search(r"\b(uninstall|desinstalar)\b", nome):
+                    n.setdefault(nome, str(f))
+    return n
+
+
 class Programas:
     """Os programas do menu Iniciar, pelo nome. Lidos uma vez, em segundo plano."""
 
@@ -152,6 +176,8 @@ class Programas:
     def _ler(self):
         if sys.platform == "darwin" and all(p.suffix != ".lnk" and "Start Menu" in str(p) for p in self.pastas):
             self.nomes = do_mac(); self.pronto.set(); return
+        if sys.platform.startswith("linux") and all("Start Menu" in str(p) for p in self.pastas):
+            self.nomes = do_linux(); self.pronto.set(); return
         n = {}
         for p in self.pastas:
             for f in p.rglob("*.lnk") if p.exists() else ():
@@ -345,6 +371,14 @@ def _ler(fala, programas, navegador, visivel):
 
 def abrir(o_que):
     """Site: no navegador padrão. Programa: o atalho do menu Iniciar. Nunca com argumento vindo de fora."""
+    if sys.platform.startswith("linux"):                       # o site, pelo navegador padrão; o programa, pelo arquivo .desktop dele, sem argumento nenhum
+        if re.match(r"https?://", o_que):
+            subprocess.Popen(["xdg-open", o_que], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True); return
+        if not (o_que.endswith(".desktop") and os.path.isabs(o_que) and os.path.isfile(o_que)):
+            raise ValueError("não abro isso")
+        import shutil                                          # aqui, e não no topo: o celular importa este arquivo fingindo não ser Windows, e o shutil não aguenta
+        id_ = os.path.basename(o_que)[:-8]
+        subprocess.Popen(["gio", "launch", o_que] if shutil.which("gio") else ["gtk-launch", id_], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True); return
     if sys.platform == "darwin":
         if not re.match(r"https?://", o_que) and not (o_que.endswith(".app") and os.path.isabs(o_que)):
             raise ValueError("não abro isso")

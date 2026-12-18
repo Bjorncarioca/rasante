@@ -22,10 +22,14 @@ const pagina = pathToFileURL(path.join(__dirname, '../interface/camada/camada.ht
   chega(await roteiro(p, [[0, E('chegando')]], 2300), 'motor ainda ligando');
   for (const ms of [5, 60, 400]) { await roteiro(p, [[0, E('saindo')]], 1300); chega(await roteiro(p, [[0, E('chegando')], [ms, E('ouvindo')]], 2300), `ouvindo em ${ms} ms`); }
   ok(await p.evaluate(() => !document.querySelector('.r-ave').hidden && getComputedStyle(document.querySelector('.r-topo')).opacity === '1' && document.querySelector('.r-titulo').textContent === 'Ouvindo'), 'depois do pouso, a etiqueta e o clique na ave voltam');
+  // os modos na etiqueta (18/12/2026)
+  const modo = () => p.evaluate(() => { const m = document.querySelector('.r-modo'); return m.hidden ? '' : m.textContent; }), diz = (m) => p.evaluate((m) => window.receba({ tipo: 'modos', ...m }), m);
+  ok(await modo() === '', 'sem modo, a etiqueta fica como sempre'); await diz({ privado: true, professor: false }); ok(await modo() === 'Privado', 'a etiqueta mostra o modo privado'); await diz({ privado: true, professor: true }); ok(await modo() === 'Privado · Professor', 'e os dois juntos');
+  await diz({ privado: false, professor: true }); ok(await modo() === 'Professor', 'só o professor'); await diz({ privado: false, professor: false }); ok(await modo() === '', 'desligou: some da etiqueta'); ok(p.erros.length === 0, p.erros.join());
   // pedido dito junto com o chamado: ele já trabalha, e a ave chega do mesmo jeito
   await roteiro(p, [[0, E('saindo')]], 1300); chega((await roteiro(p, [[0, E('chegando')], [5, E('ouvindo')], [250, E('pensando')], [500, E('agindo', 'Abrir o Gmail')], [520, { tipo: 'voar', x: 900, y: 600, ms: 400 }]], 2300)).filter((q) => q.topo), 'pedido junto com o chamado');
   // sair: vai até fora da tela, pela direita, antes de a casca esconder a janela
-  const casca = fs.readFileSync(path.join(__dirname, '../interface/camada/principal.js'), 'utf8'), some = Number(/win\.hide\(\); \}, motivo \? \d+ : (\d+)\)/.exec(casca)[1]);
+  const casca = fs.readFileSync(path.join(__dirname, '../interface/camada/principal.js'), 'utf8'); ok(/\bsem_mouse: true\b/.test(casca.match(/const PADRAO = \{[^\n]*\};/)[0]), 'trabalhar sem mexer no mouse vem ligado de fábrica'); const some = Number(/win\.hide\(\); \}, motivo \? \d+ : (\d+)\)/.exec(casca)[1]);
   await roteiro(p, [[0, E('ouvindo')]], 300); const s = (await roteiro(p, [[0, E('saindo')]], 1600)).filter((q) => q.t < some); ok(s.at(-1).x > W, `sai inteira antes de a janela sumir em ${some} ms (estava em ${Math.round(s.at(-1).x)})`);
   // mudou de ideia no meio da chegada: sai de onde está
   const v = await roteiro(p, [[0, E('chegando')], [700, E('saindo')]], 2100); ok(Math.max(...v.slice(1).map((q, i) => Math.abs(q.x - v[i].x))) < W * .12, 'sai de onde está, sem pular');

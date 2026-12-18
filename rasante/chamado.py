@@ -19,7 +19,7 @@ class _Ultimo(ctypes.Structure):
 
 def largado_ha():
     """Segundos desde o último toque no teclado ou no mouse."""
-    if sys.platform == "darwin":
+    if sys.platform != "win32":
         from . import telas_windows
         return telas_windows.largado_ha()
     p = _Ultimo(8, 0); ctypes.windll.user32.GetLastInputInfo(ctypes.byref(p)); return ((ctypes.windll.kernel32.GetTickCount() - p.t) & 0xFFFFFFFF) / 1000
@@ -31,7 +31,7 @@ class _Energia(ctypes.Structure):
 
 def quanto_esperar():
     """Segundos de máquina largada até parar de escutar."""
-    if sys.platform == "darwin":
+    if sys.platform != "win32":
         from . import telas_windows
         return 600 if telas_windows.na_bateria() else 4 * 3600
     e = _Energia(); ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(e)); return 600 if e.tomada == 0 else 4 * 3600

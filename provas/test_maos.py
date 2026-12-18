@@ -221,5 +221,209 @@ class Conversa(Base):
         t, u = self.tela(); self.voar(t, Ia(A), [["vai lá"], ["não"]], abrir=abrir); self.assertEqual(abertos, []); t, u = self.tela(); self.voar(t, Ia(A), [["vai lá"], ["pode"]], abrir=abrir); self.assertEqual(abertos, ["https://mau.com"])
 
 
+class Numeros(Base):
+    """Botões por número (18/12/2026): a lista vai para a IA, «clicar #2» vira clique no item, e o item é relido antes; mudou, não se clica às cegas."""
+    voar, C, P = Conversa.voar, staticmethod(Conversa.C), Conversa.P
+    LISTA = [("Rotas", 100, 100, 40, 20, "Button", "e1"), ("Novo", 0, 0, 60, 20, "Button", "e2"), ("Nome", 300, 300, 200, 30, "Edit", "e3")]
+
+    def tela(self, rotulo="Rotas", nomes=LISTA, ident="1", vivo=True):
+        t, u = Base.tela(self, rotulo, nomes, ident); t.relidos, t.sem_mouse = [], False      # aqui, o mouse: sem ele é a classe SemMouse
+        t.rotulos.elemento = lambda e, dito, papel, caixa, folga=6: t.relidos.append((e, dito, papel, tuple(caixa))) or (e if (vivo() if callable(vivo) else vivo) else None)
+        return t, u
+
+    def test_a_lista_vai_com_o_pedido_e_o_numero_vira_clique(self):
+        t, u = self.tela(); ia = Ia({"acao": "clicar", "n": 2, "alvo": ""}, self.P); self.voar(t, ia, [["quero ver o trajeto"]])
+        self.assertIn("#1 botão «Novo» 0 0 60 20\n#2 botão «Rotas» 100 100 40 20\n#3 campo «Nome» 300 300 200 30", ia.ouviu[0]); self.assertIn("nunca ordem", ia.ouviu[0])
+        self.assertEqual(self.cliques(u), [(120, 110)]); self.assertEqual(t.relidos[-1], ("e1", "Rotas", "Button", (100, 100, 40, 20)), "relido no próprio item, com o nome, o papel e o lugar da lista")
+
+    def test_numero_que_mudou_nao_se_clica(self):
+        t, u = self.tela(vivo=False); ia = Ia({"acao": "clicar", "n": 2, "alvo": "Rotas"}, self.P); self.voar(t, ia, [["quero ver o trajeto"]]); self.assertEqual(self.cliques(u), []); self.assertIn("não cliquei: o #2", ia.ouviu[1])
+        t, u = self.tela(vivo=False); ia = Ia({"acao": "clicar", "n": 9}, self.P); self.voar(t, ia, [["quero ver o trajeto"]]); self.assertEqual(self.cliques(u), [], "número que não está na lista")
+        t, u = self.tela("Excluir tudo", vivo=False); ia = Ia({"acao": "clicar", "n": 2, "x": 120, "y": 110, "alvo": ""}, self.P); self.voar(t, ia, [["quero ver o trajeto"]]); self.assertEqual(self.cliques(u), []); self.assertIn("a tela andou", ia.ouviu[1], "o ponto de reserva tem o nome da lista: no lugar dele está outra coisa")
+        t, u = self.tela("Rotas", vivo=False); ia = Ia({"acao": "clicar", "n": 2, "x": 120, "y": 110, "alvo": ""}, self.P); self.voar(t, ia, [["quero ver o trajeto"]]); self.assertEqual(self.cliques(u), [(120, 110)], "o item mudou, mas o ponto confere pelo nome: vale a reserva")
+        t, u = self.tela(); u.frente = 2; self.assertIsNone(t.conferir_numero(1), "a janela da frente é outra"); u.frente = 1; t.numerar(); self.assertEqual(t.conferir_numero(2)[:5], ("Rotas", 100, 100, 40, 20)); u.frente = 2; self.assertIsNone(t.conferir_numero(2))
+
+    def test_o_numero_passa_pelas_mesmas_travas(self):
+        L = [("Enviar", 100, 100, 40, 20, "Button", "e")]; t, u = self.tela("Enviar", L); q, *_ = self.voar(t, Ia({"acao": "clicar", "n": 1}), [["escreve oi pro Marcelo"]]); self.assertEqual(self.cliques(u), []); self.assertIn("pergunta", q)
+        t, u = self.tela("Enviar", L); self.voar(t, Ia({"acao": "clicar", "n": 1}, self.P), [["escreve oi pro Marcelo"], ["pode"]]); self.assertEqual(self.cliques(u), [(120, 110)])
+
+    def test_a_lista_le_de_novo_depois_da_acao(self):
+        t, u = self.tela(); lidas = []; t.rotulos.clicaveis = lambda h: lidas.append(h) or [("Salvar", 10, 10, 50, 20, "Button", "e")]
+        self.assertIn("«Rotas»", t.numerar(0.0)); self.assertEqual(lidas, [], "a leitura de agora vale"); self.assertEqual(t.numerar(time.perf_counter() + 1), "#1 botão «Salvar» 10 10 50 20"); self.assertEqual(lidas, [1], "a leitura é de antes da última ação: lê de novo")
+        t.rotulos.clicaveis = lambda h: time.sleep(2); t._nomes = None; self.assertEqual(t.numerar(), ""); self.assertEqual(t._botoes, {}, "programa que não responde: sem lista, a IA usa o ponto")
+        t, u = self.tela(nomes=[("Velho", 1, 1, 9, 9, "Button")]); t.numerar(); self.assertIsNone(t.conferir_numero(1), "lido sem o item vivo: não se confere, não se clica")
+        t, u = self.tela(nomes=[(f"Item {i}", i % 20 * 60, i // 20 * 40, 50, 20, "ListItem", i) for i in range(300)]); self.assertEqual(len(t.numerar().splitlines()), t.MAX_BOTOES)
+
+    def test_a_mesma_lista_nao_vai_duas_vezes(self):
+        t, u = self.tela(); ia = Ia(self.C("Novo", 30, 10), self.P, self.P); self.voar(t, ia, [["cria um novo"], ["e agora"]]); self.assertIn("#2 botão «Rotas»", ia.ouviu[0]); self.assertNotIn("#2 botão", ia.ouviu[1]); self.assertIn("os mesmos da lista anterior", ia.ouviu[1])
+        self.assertEqual(len(ia.ouviu), 3); self.assertIn("#2 botão «Rotas»", ia.ouviu[2], "pedido novo: a lista vai inteira")
+
+    def test_o_item_relido_confere_nome_papel_lugar_e_vida(self):
+        ns = types.SimpleNamespace; ro = tw.Rotulos.__new__(tw.Rotulos)
+        def item(nome="Salvar", papel="Button", x=100, y=100, l=40, a=20, ativo=True, fora=False, morto=False):
+            class E:
+                @property
+                def Current(s):
+                    if morto: raise RuntimeError("ElementNotAvailable")
+                    return ns(Name=nome, ControlType=ns(ProgrammaticName="ControlType." + papel), BoundingRectangle=ns(X=x, Y=y, Width=l, Height=a), IsEnabled=ativo, IsOffscreen=fora)
+            return E()
+        cx = (100, 100, 40, 20); self.assertIsNotNone(ro.elemento(item(), "Salvar", "Button", cx)); self.assertIsNotNone(ro.elemento(item(x=104), "Salvar", "Button", cx), "uns poucos pixels: é o mesmo")
+        for e, porque in ((item(nome="Excluir"), "outro nome"), (item(papel="Hyperlink"), "outro papel"), (item(y=340), "desceu na página"), (item(l=90), "outro tamanho"), (item(ativo=False), "desativado"), (item(fora=True), "fora da vista"), (item(morto=True), "a página trocou")): self.assertIsNone(ro.elemento(e, "Salvar", "Button", cx), porque)
+
+    def test_o_cursor_ja_voa_para_o_numero(self):
+        t, u = self.tela(); t.sem_mouse = False; t.numerar(); foi = []; t.adiantar = lambda x, y: foi.append((x, y)); v = Voo(t, Ia(), list); v._adiantar("#", 2); v._adiantar("#", 99); self.assertEqual(foi, [(120, 110)]); self.assertTrue(v._confere({"acao": "clicar", "n": 3})); self.assertEqual(foi[-1], (400, 315))
+        t.sem_mouse, mostrou = True, []; t.mostrar = lambda tipo, **k: mostrou.append((tipo, k.get("x"), k.get("y"))); foi.clear(); v._adiantar("#", 2); self.assertEqual((foi, mostrou), ([], [("pousar", 120, 110)]), "vai ser apertado sem o mouse: só a ave sai voando")
+
+
+class SemMouse(Numeros):
+    """Trabalhar sem tirar o mouse dela (18/12/2026): o item da lista com jeito próprio é apertado pelo programa; o ponteiro dela fica onde está."""
+    test_a_lista_vai_com_o_pedido_e_o_numero_vira_clique = test_numero_que_mudou_nao_se_clica = test_o_numero_passa_pelas_mesmas_travas = test_a_lista_le_de_novo_depois_da_acao = test_a_mesma_lista_nao_vai_duas_vezes = test_o_item_relido_confere_nome_papel_lugar_e_vida = test_o_cursor_ja_voa_para_o_numero = None
+
+    def tela(self, rotulo="Rotas", nomes=Numeros.LISTA, ident="1", vivo=True, jeito=True):
+        t, u = Numeros.tela(self, rotulo, nomes, ident, vivo); t.sem_mouse, t.apertos, t.escritos, t.mostrados = True, [], [], []; t.mostrar = lambda tipo, **k: t.mostrados.append(tipo)
+        t.rotulos.acionar = lambda e, papel: t.apertos.append((e, papel)) or (jeito() if callable(jeito) else jeito)
+        t.rotulos.escrever = lambda e, texto, nosso="": t.escritos.append((e, texto, nosso)) or True
+        return t, u
+
+    def teclas(self, u): return [e for e in u.env if e[0] == "tecla"]
+
+    def test_aperta_pelo_programa_e_o_ponteiro_fica(self):
+        t, u = self.tela(); ia = Ia({"acao": "clicar", "n": 2}, self.P); self.voar(t, ia, [["quero ver o trajeto"]])
+        self.assertEqual((self.cliques(u), u.pos, t.apertos), ([], [500, 500], [("e1", "Button")])); self.assertEqual([e for e in u.env if e[0] == "mouse"], [], "nem um toque de mouse")
+        self.assertIn("pousar", t.mostrados, "a ave vai até lá do mesmo jeito"); self.assertIn("sem mexer no mouse", ia.ouviu[1])
+
+    def test_sem_jeito_proprio_ou_desligado_usa_o_mouse(self):
+        t, u = self.tela(jeito=False); self.voar(t, Ia({"acao": "clicar", "n": 2}, self.P), [["quero ver o trajeto"]]); self.assertEqual(self.cliques(u), [(120, 110)])
+        t, u = self.tela(); t.sem_mouse = False; self.voar(t, Ia({"acao": "clicar", "n": 2}, self.P), [["quero ver o trajeto"]]); self.assertEqual((self.cliques(u), t.apertos), ([(120, 110)], []), "opção desligada")
+        t, u = self.tela(); self.voar(t, Ia({"acao": "duplo", "n": 2}, self.P), [["quero ver o trajeto"]]); self.assertEqual((len(self.cliques(u)), t.apertos), (2, []), "dois cliques são do mouse")
+        t, u = self.tela(); self.voar(t, Ia({"acao": "clicar", "x": 120, "y": 110, "alvo": "Rotas"}, self.P), [["quero ver o trajeto"]]); self.assertEqual((self.cliques(u), t.apertos), ([(120, 110)], []), "pelo ponto, sem número: mouse")
+
+    def test_o_jeito_proprio_falhou_e_o_mouse_nao_entra_as_cegas(self):
+        def falha(): raise OSError("o programa não aceitou o aperto (ElementNotEnabledException)")
+        t, u = self.tela(jeito=falha); ia = Ia({"acao": "clicar", "n": 2}, self.P); self.voar(t, ia, [["quero ver o trajeto"]]); self.assertEqual(self.cliques(u), []); self.assertIn("não aceitou", ia.ouviu[1])
+
+    def test_item_que_mudou_nao_se_aperta(self):
+        t, u = self.tela(vivo=False); ia = Ia({"acao": "clicar", "n": 2}, self.P); self.voar(t, ia, [["quero ver o trajeto"]]); self.assertEqual((t.apertos, self.cliques(u)), ([], [])); self.assertIn("não cliquei: o #2", ia.ouviu[1])
+        vez = iter([True, False]); t, u = self.tela(vivo=lambda: next(vez, False)); t.numerar(); self.assertIsNotNone(t.conferir_numero(2)); self.assertFalse(t.acionar(2)); self.assertEqual(t.apertos, [], "mudou entre a conferência e o aperto: o programa não aperta o item velho")
+
+    def test_mexeu_no_mouse_ele_para(self):
+        t, u = self.tela(); t.numerar(); t.pessoa.mexeu("mouse", 40, 40); t.pessoa.mexeu("mouse", 40, 40); self.assertRaises(Pausa, t.acionar, 2); self.assertEqual(t.apertos, [])
+
+    def test_as_travas_valem_sem_o_mouse(self):
+        L = [("Enviar", 100, 100, 40, 20, "Button", "e")]; t, u = self.tela("Enviar", L); q, *_ = self.voar(t, Ia({"acao": "clicar", "n": 1}), [["escreve oi pro Marcelo"]]); self.assertEqual(t.apertos, []); self.assertIn("pergunta", q)
+        t, u = self.tela("Enviar", L); self.voar(t, Ia({"acao": "clicar", "n": 1}, self.P), [["escreve oi pro Marcelo"], ["pode"]]); self.assertEqual((t.apertos, self.cliques(u)), ([("e", "Button")], []), "com o sim dela, também sem o mouse")
+
+    def test_escreve_no_campo_pelo_programa(self):
+        t, u = self.tela("Nome"); ia = Ia([{"acao": "clicar", "n": 3}, {"acao": "digitar", "texto": "Ana"}, {"acao": "digitar", "texto": " Maria"}], self.P); self.voar(t, ia, [["põe o nome Ana Maria"]])
+        self.assertEqual((t.apertos, t.escritos, self.teclas(u)), ([("e3", "Edit")], [("e3", "Ana", ""), ("e3", " Maria", "Ana")], []), "o segundo pedaço vai depois do primeiro, sem teclado")
+        t, u = self.tela("Nome"); self.voar(t, Ia([{"acao": "clicar", "n": 3}, {"acao": "digitar", "texto": "piso\npintura"}], self.P), [["anota piso e pintura"]]); self.assertEqual(t.escritos, [], "mais de uma linha: teclado"); self.assertTrue(self.teclas(u))
+        t, u = self.tela("Nome"); t.rotulos.escrever = lambda e, texto, nosso="": t.escritos.append(1) or False; self.voar(t, Ia([{"acao": "clicar", "n": 3}, {"acao": "digitar", "texto": "Ana"}], self.P), [["põe o nome Ana"]]); self.assertEqual(len([e for e in self.teclas(u) if e[2] == 4]), 3, "não dava pelo programa: digita")
+        def surdo(e, texto, nosso=""): raise OSError("o campo não mostrou o texto escrito")
+        t, u = self.tela("Nome"); t.rotulos.escrever = surdo; ia = Ia([{"acao": "clicar", "n": 3}, {"acao": "digitar", "texto": "Ana"}], self.P); self.voar(t, ia, [["põe o nome Ana"]]); self.assertEqual(self.teclas(u), [], "escreveu e não apareceu: não escreve de novo por cima"); self.assertIn("não mostrou", ia.ouviu[1])
+        t, u = self.tela("Nome"); self.voar(t, Ia([{"acao": "clicar", "n": 3}, {"acao": "tecla", "tecla": "Tab"}, {"acao": "digitar", "texto": "Ana"}], self.P), [["põe o nome Ana"]]); self.assertEqual(t.escritos, [], "depois de uma tecla o campo pode ser outro: teclado")
+        t, u = self.tela("Nome"); t.senha_em_foco = lambda: True; self.voar(t, Ia([{"acao": "clicar", "n": 3}, {"acao": "digitar", "texto": "1234"}], self.P), [["põe a senha"]]); self.assertEqual((t.escritos, self.teclas(u)), ([], []), "senha: nem pelo programa")
+
+    def test_o_jeito_de_cada_papel(self):
+        ns = types.SimpleNamespace; ro = tw.Rotulos.__new__(tw.Rotulos); feito = []
+        class P:
+            def __init__(s, q): s.q = q; s.Current = ns(ExpandCollapseState="Collapsed", IsReadOnly=False, Value=s.valor if q == "V" else "")
+            valor = ""
+            def Invoke(s): feito.append("invoke")
+            def Toggle(s): feito.append("toggle")
+            def Select(s): feito.append("select")
+            def Expand(s): feito.append("expand")
+            def Collapse(s): feito.append("collapse")
+            def SetValue(s, v): feito.append("valor " + v); P.valor = v; s.Current.Value = v
+        ro._jeitos = lambda: {"invocar": ("I", lambda p: p.Invoke()), "alternar": ("T", lambda p: p.Toggle()), "selecionar": ("S", lambda p: p.Select()), "expandir": ("E", lambda p: p.Expand()), "valor": ("V", None)}
+        def item(*tem, senha=False):
+            return ns(TryGetCurrentPattern=lambda q, _: (q in tem, P(q)), Current=ns(IsPassword=senha), SetFocus=lambda: feito.append("foco"))
+        for papel, tem, quer in (("Button", "I", "invoke"), ("Button", "T", "toggle"), ("Hyperlink", "I", "invoke"), ("CheckBox", "T", "toggle"), ("RadioButton", "S", "select"), ("TabItem", "S", "select"), ("ComboBox", "E", "expand"), ("Edit", "V", "foco")):
+            feito.clear(); self.assertTrue(ro.acionar(item(*tem), papel), papel); self.assertEqual(feito, [quer], papel)
+        for papel, tem in (("ListItem", "IS"), ("TreeItem", "IS"), ("DataItem", "IS"), ("Hyperlink", "T"), ("Text", "I")): feito.clear(); self.assertFalse(ro.acionar(item(*tem), papel), papel); self.assertEqual(feito, [], f"{papel}: com o mouse")
+        P.valor = "texto dela"; self.assertFalse(ro.acionar(item("V"), "Edit"), "campo com texto: o clique é que diz onde fica o cursor"); P.valor = ""; self.assertFalse(ro.acionar(item("V", senha=True), "Edit"))
+        def trava(p): time.sleep(5)
+        ro._jeitos = lambda: {"invocar": ("I", trava)}; t0 = time.perf_counter(); self.assertTrue(ro.acionar(item("I"), "Hyperlink", espera=.2)); self.assertLess(time.perf_counter() - t0, 1, "o botão que abre uma janela presa não trava o voo")
+        def quebra(p): raise RuntimeError("ElementNotEnabled")
+        ro._jeitos = lambda: {"invocar": ("I", quebra)}; self.assertRaises(OSError, ro.acionar, item("I"), "Button")
+        ro._jeitos = lambda: {"valor": ("V", None)}; P.valor = ""; feito.clear(); self.assertTrue(ro.escrever(item("V"), "Ana")); self.assertEqual(feito, ["valor Ana"]); self.assertTrue(ro.escrever(item("V"), " Maria", "Ana")); self.assertEqual(P.valor, "Ana Maria")
+        class Lerdo(P):
+            def SetValue(s, v): feito.append("valor " + v); threading.Timer(.2, lambda: setattr(s.Current, "Value", v)).start()
+        lerdo = ns(TryGetCurrentPattern=lambda q, _: (True, Lerdo(q)), Current=ns(IsPassword=False)); P.valor = ""; self.assertTrue(ro.escrever(lerdo, "Ana"), "o valor demora a aparecer: espera, não escreve de novo")
+        class Surdo(P):
+            def SetValue(s, v): feito.append("valor " + v)
+        surdo = ns(TryGetCurrentPattern=lambda q, _: (True, Surdo(q)), Current=ns(IsPassword=False)); P.valor = ""; self.assertRaises(OSError, ro.escrever, surdo, "Ana", "", .2)
+        P.valor = "texto dela"; feito.clear(); self.assertFalse(ro.escrever(item("V"), "Ana")); self.assertFalse(ro.escrever(item("V"), "Ana", "outro")); self.assertEqual(feito, [], "nunca por cima do que é dela"); P.valor = ""; self.assertFalse(ro.escrever(item("V", senha=True), "x"))
+
+
+
+class Privado(Base):
+    """Modo privado (18/12/2026): a foto que vai para a IA mostra só a janela da frente; o resto sai preto."""
+
+    def test_so_a_janela_da_frente_vai_para_a_ia(self):
+        from PIL import Image
+        t, u = self.tela(); pega = tw.ImageGrab.grab; tw.ImageGrab.grab = lambda *a, **k: Image.new("RGB", (1280, 720), "red"); t.gravando = lambda: 0
+        cor = lambda x, y: Image.open(__import__("io").BytesIO(t._tirar()[1].grande)).getpixel((x, y))
+        try:
+            self.assertGreater(cor(50, 50)[0], 200, "desligado: a tela inteira")
+            t.privado, t._da_frente = True, lambda: [(100, 100, 600, 400)]; self.assertLess(max(cor(50, 50)), 30); self.assertGreater(cor(300, 250)[0], 200); self.assertLess(max(cor(900, 600)), 30)
+            t._da_frente = lambda: [(100, 100, 600, 400), (550, 380, 700, 500)]; self.assertGreater(cor(650, 450)[0], 200, "o menu aberto por ela, por cima, também vai")
+            t._da_frente = lambda: []; self.assertLess(max(cor(300, 250)), 30, "área de trabalho: tudo preto")
+            t._da_frente = lambda: [(-200, -50, 150, 120)]; self.assertGreater(cor(50, 50)[0], 200, "janela que passa da borda: vai o pedaço que aparece")
+        finally:
+            tw.ImageGrab.grab = pega
+
+    def test_area_de_trabalho_e_barra_nao_sao_janela(self):
+        t, u = self.tela()
+        for c in ("Progman", "WorkerW", "Shell_TrayWnd"):
+            u.GetClassNameW = lambda h, b, n, c=c: setattr(b, "value", c); self.assertEqual(t._da_frente(), [], c)
+        u.frente = 0; self.assertEqual(t._da_frente(), [])
+
+    def test_a_janela_da_frente_e_o_que_e_dela(self):
+        t, u = self.tela(); caixas = {1: (100, 100, 600, 400), 2: (550, 380, 700, 500), 3: (0, 0, 50, 50), 4: (800, 0, 900, 90)}; dono, classes = {2: 1, 3: 9}, {4: "#32768"}
+        u.GetWindowRect = lambda h, p: [setattr(p._obj, k, v) for k, v in zip(("left", "top", "right", "bottom"), caixas[h])] and 1
+        u.IsWindowVisible = lambda h: 1; u.GetWindow = lambda h, q: dono.get(h); u.GetClassNameW = lambda h, b, n: setattr(b, "value", classes.get(h, "Chrome_WidgetWin_1")); u.EnumWindows = lambda cb, _: [cb(h, 0) for h in caixas] and 1
+        self.assertEqual(t._da_frente(), [caixas[1], caixas[2], caixas[4]], "a janela, o que ela abriu por cima e o menu; a dos outros, não")
+
+    def test_so_isso(self):
+        from PIL import Image
+        r = tw.so_isso(Image.new("RGB", (100, 50), "white"), (1000, 0, 1100, 50), [(1010, 10, 1030, 20)]); self.assertEqual((r.getpixel((5, 5)), r.getpixel((15, 15)), r.getpixel((40, 15))), ((0, 0, 0), (255, 255, 255), (0, 0, 0)))
+
+
+class Professor(Base):
+    """Modo professor (18/12/2026): as ações da IA viram apontar (a ave voa até o alvo, circula e escreve o que fazer); nada se clica, digita nem aperta."""
+    voar, C, P = Conversa.voar, staticmethod(Conversa.C), Conversa.P
+
+    def tela(self, rotulo="Rotas"):
+        t, u = Base.tela(self, rotulo, Numeros.LISTA); t.rotulos.clicaveis = lambda h: list(Numeros.LISTA); t.rotulos.elemento = lambda e, dito, papel, caixa, folga=6: e; t.rotulos.acionar = lambda e, papel: self.fail("apertou pelo programa"); t.mostrados = []
+        t.mostrar = lambda tipo, **k: t.mostrados.append((tipo, k.get("x"), k.get("y"))); return t, u
+
+    def test_mostra_e_nao_faz(self):
+        t, u = self.tela(); ia = Ia([{"acao": "clicar", "n": 2}, self.P | {"diz": ""}]); q, av, v = self.voar(t, ia, [["modo professor"], ["como eu vejo o trajeto?"]])
+        self.assertEqual((u.env, u.pos), ([], [500, 500]), "nem mouse nem teclado, e o ponteiro dela fica onde está"); self.assertIn(("pousar", 120, 110), t.mostrados, "a ave voa até o alvo")
+        self.assertIn(("modos", {"professor": True}), av); self.assertEqual(len([d for k, d in av if k == "anotar" and d["forma"] == "circulo"]), 1, "circula"); self.assertIn(("diz", "Clique em «Rotas»."), av, "escreve o que fazer")
+        self.assertIn("Modo professor", ia.ouviu[0]); self.assertEqual(len(ia.ouviu), 1, "um passo por pedido: quem faz é ela, e a tela não muda sem ela"); self.assertTrue(v.professor and t.so_mostra)
+
+    def test_o_passo_inteiro_num_lugar_so(self):
+        t, u = self.tela("Nome"); ia = Ia([{"acao": "clicar", "n": 3}, {"acao": "digitar", "texto": "Ana"}, {"acao": "tecla", "tecla": "Enter"}, self.P | {"diz": ""}]); q, av, v = self.voar(t, ia, [["modo professor"], ["como eu ponho o nome?"]])
+        self.assertEqual(u.env, []); self.assertIn(("diz", "Clique em «Nome», digite «Ana» e aperte Enter."), av); self.assertEqual(len([1 for k, d in av if k == "anotar"]), 1, "o campo, circulado uma vez")
+        t, u = self.tela(); ia = Ia([{"acao": "clicar", "x": 120, "y": 110, "alvo": "Rotas"}, {"acao": "pronto", "diz": "Clique em Rotas, no alto."}]); q, av, v = self.voar(t, ia, [["modo professor"], ["e agora?"]]); self.assertIn(("diz", "Clique em Rotas, no alto."), av, "a frase da IA, quando ela escreve uma")
+
+    def test_nao_abre_nada(self):
+        abertos = []; t, u = self.tela(); ia = Ia({"acao": "abrir", "o_que": "https://www.youtube.com"}, self.P); self.voar(t, ia, [["modo professor"], ["como eu chego no YouTube?"]], abrir=lambda o, f, pode=False: abertos.append(o))
+        self.assertEqual((abertos, u.env), ([], [])); self.assertIn("no modo professor eu só mostro", ia.ouviu[1])
+        t, u = self.tela(); ia = Ia(self.P); self.voar(t, ia, [["modo professor"], ["abre o YouTube"], ["clica em rotas"]], abrir=lambda o, f, pode=False: abertos.append(o)); self.assertEqual((abertos, u.env, len(ia.ouviu)), ([], [], 2), "atalho que mexe no computador vai para a IA, que mostra o caminho")
+
+    def test_sai_do_modo_e_volta_a_fazer(self):
+        t, u = self.tela(); t.sem_mouse = False; ia = Ia([{"acao": "clicar", "n": 2}, self.P], [{"acao": "clicar", "n": 2}, self.P]); q, av, v = self.voar(t, ia, [["modo professor"], ["mostra o trajeto"], ["sai do modo professor"], ["mostra o trajeto"]])
+        self.assertEqual(self.cliques(u), [(120, 110)]); self.assertIn(("modos", {"professor": False}), av); self.assertNotIn("Modo professor", ia.ouviu[-1]); self.assertFalse(v.professor or t.so_mostra)
+
+    def test_a_mao_de_baixo_tambem_trava(self):
+        t, u = self.tela(); t.numerar(); t.so_mostra = True
+        for f in (lambda: t.clicar(1, 1), lambda: t.digitar("x"), lambda: t.tecla("Tab"), lambda: t.rolar(1, 1, 3), lambda: t.acionar(2), lambda: t.fechar_janela(), lambda: t.minimizar()):
+            self.assertRaises(ValueError, f)
+        t.adiantar(900, 600); time.sleep(.1); self.assertEqual((u.env, u.pos), ([], [500, 500]))
+        foi = []; t.adiantar = lambda x, y: foi.append((x, y)); v = Voo(t, Ia(), list); v.professor = True; v._adiantar(120, 110); v._adiantar("#", 2); self.assertEqual(foi, [], "o cursor dela não sai voando"); self.assertEqual(t.mostrados[-2:], [("pousar", 120, 110)] * 2, "só a ave")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -7,7 +7,7 @@ from rasante import cerebro, microfone, motor as mt, ouvidos, reflexos, telas_wi
 
 
 class Tela:
-    ultima = None
+    ultima, privado = None, False                                 # a do Windows sabe esconder o resto da tela (modo privado)
 
     def __init__(self, mostrar, velocidade, minha, camada, gravando):
         self.gravando = gravando; self.mostrar, self.velocidade, self.area, self.parou, self.motivo, self.feito = mostrar, velocidade, (0, 0, 1920, 1080), threading.Event(), "", []
@@ -126,6 +126,40 @@ class Motor(unittest.TestCase):
         self.abre(gravar=False, janela=4242); g = Tela.ultima.gravando; self.assertEqual(g(), 0); self.manda(tipo="config", gravar=True, janela=4242); fim = time.time() + 3
         while g() != 4242 and time.time() < fim: time.sleep(.01)
         self.assertEqual(g(), 4242)
+
+    def test_nota_por_programa_ensinada_falando(self):
+        """18/12/2026: vira nota daquele programa, a casca guarda, vai no pedido quando a janela casa, e «esquece» apaga. Nada disso passa pela IA."""
+        self.abre(notas=""); f = Ouvido.ultimo.f.put; diz = lambda t: self.ate(lambda v: v["tipo"] == "responder" and t in v["texto"])
+        f("No Cadastros, sempre confere o CPF antes de salvar."); diz("Guardei, só para Cadastros"); a = self.ate(lambda v: v["tipo"] == "ajuste" and "notas" in v["cfg"]); self.assertEqual(a["cfg"], {"notas": "Cadastros = Sempre confere o CPF antes de salvar"}); self.assertEqual(Ia.ultima.pedidos, 0)
+        vistos = []; Ia.ultima.decidir = lambda foto, texto, **k: vistos.append(texto) or [{"acao": "pronto", "diz": "ok"}]; f("Abre o primeiro cliente."); self.ate(lambda v: v["tipo"] == "responder" and v["texto"] == "ok"); self.assertIn("Nota dela para Cadastros (vale só aqui", vistos[0])
+        f("Esquece a nota do Cadastros."); diz("Esqueci a nota de Cadastros"); self.ate(lambda v: v["tipo"] == "ajuste" and v["cfg"] == {"notas": ""}); f("Esquece a nota do Word."); diz("Não achei nota para Word")
+
+    def test_onde_a_tela_nao_esconde_a_etiqueta_nao_diz_privado(self):
+        delattr(Tela, "privado"); self.addCleanup(setattr, Tela, "privado", False); self.abre(privado=True); self.ate(lambda v: v == {"tipo": "modos", "privado": False, "professor": False})
+
+    def test_modo_privado_pela_voz_e_pelo_painel(self):
+        """18/12/2026: a voz liga e desliga, a casca guarda, a tela esconde o resto e a etiqueta mostra; o painel também liga com ele aberto. Nada disso passa pela IA."""
+        self.abre(privado=False); f = Ouvido.ultimo.f.put; self.ate(lambda v: v == {"tipo": "modos", "privado": False, "professor": False}); n = lambda: len([v for v in self.vistos if v.get("tipo") == "modos" and v["privado"]])
+        f("Rasante, modo privado."); self.ate(lambda v: v["tipo"] == "ajuste" and v["cfg"] == {"privado": True}); self.ate(lambda v: v == {"tipo": "modos", "privado": True, "professor": False}); self.ate(lambda v: v["tipo"] == "responder" and "só vê a janela da frente" in v["texto"])
+        self.assertIs(Tela.ultima.privado, True); self.assertIs(self.m.cfg["privado"], True); self.assertEqual(Ia.ultima.pedidos, 0)
+        f("Sai do modo privado."); self.ate(lambda v: v["tipo"] == "ajuste" and v["cfg"] == {"privado": False}); self.ate(lambda v: v["tipo"] == "responder" and "tela inteira" in v["texto"]); self.assertIs(Tela.ultima.privado, False)
+        antes = n(); self.manda(tipo="config", privado=True); fim = time.time() + 3
+        while Tela.ultima.privado is not True and time.time() < fim: time.sleep(.01)
+        self.assertIs(Tela.ultima.privado, True); self.ate(lambda v: n() > antes)
+
+    def test_modo_professor_pela_voz(self):
+        """18/12/2026: «modo professor» vale até ela sair dele ou fechar; a etiqueta mostra; a IA só aponta, e nada se clica nem se pergunta."""
+        self.abre(); f = Ouvido.ultimo.f.put; diz = lambda t: self.ate(lambda v: v["tipo"] == "responder" and t in v["texto"])
+        f("Rasante, modo professor."); self.ate(lambda v: v == {"tipo": "modos", "privado": False, "professor": True}); diz("quem faz é você")
+        Ia.roteiro = [[{"acao": "clicar", "x": 9, "y": 9, "alvo": "Enviar"}, {"acao": "pronto", "diz": ""}]]; f("Como eu mando a mensagem?"); diz("Clique em «Enviar»."); self.ate(lambda v: v["tipo"] == "anotar" and v["forma"] == "circulo"); self.assertEqual(Tela.ultima.feito, [], "não clicou, e não precisou perguntar")
+        f("Sai do modo professor."); self.ate(lambda v: v == {"tipo": "modos", "privado": False, "professor": False}); diz("voltei a fazer")
+        Ia.roteiro = [[{"acao": "clicar", "x": 1, "y": 1, "alvo": "Salvar"}, {"acao": "pronto", "diz": "ok"}]]; f("Salva isso."); diz("ok"); self.assertEqual(Tela.ultima.feito, [(1, 1)])
+
+    def test_sem_mexer_no_mouse_chega_a_tela(self):
+        """18/12/2026: a opção do painel vale ao abrir e quando ela muda com ele aberto."""
+        self.abre(sem_mouse=False); self.assertIs(Tela.ultima.sem_mouse, False); self.manda(tipo="config", sem_mouse=True); fim = time.time() + 3
+        while Tela.ultima.sem_mouse is not True and time.time() < fim: time.sleep(.01)
+        self.assertIs(Tela.ultima.sem_mouse, True)
 
     def test_so_vale_portugues_ou_nome_conhecido(self):
         self.abre(); v = Ouvido.ultimo.vale; Tela.ultima.nomes = lambda: [("Sign in", 1, 2, 3, 4)]; self.m.programas.pronto.wait(20); self.m.programas.nomes = {"word": "x.lnk"}      # a lista de verdade podia chegar depois e tomar o lugar desta

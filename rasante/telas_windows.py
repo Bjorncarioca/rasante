@@ -46,7 +46,7 @@ class _MONITOR(ctypes.Structure):
 u32.MonitorFromWindow.restype, u32.MonitorFromWindow.argtypes = ctypes.c_void_p, (w.HWND, w.DWORD)
 u32.GetMonitorInfoW.argtypes = (ctypes.c_void_p, ctypes.POINTER(_MONITOR))
 _CADA = ctypes.WINFUNCTYPE(w.BOOL, w.HWND, w.LPARAM)
-u32.GetForegroundWindow.restype = w.HWND
+u32.GetForegroundWindow.restype = u32.GetWindow.restype = w.HWND
 
 
 def _marca():
@@ -166,6 +166,24 @@ def escondida(h):
     return bool(v.value)
 
 
+def caixa(h):
+    """(x1, y1, x2, y2) da janela na tela, sem a borda invisível que o Windows 10 e 11 põem em volta dela."""
+    r = w.RECT()
+    if ctypes.windll.dwmapi.DwmGetWindowAttribute(w.HWND(h), 9, ctypes.byref(r), ctypes.sizeof(r)):      # 9 = a moldura que se vê
+        u32.GetWindowRect(h, ctypes.byref(r))
+    return r.left, r.top, r.right, r.bottom
+
+
+def so_isso(im, area, caixas):
+    """A foto toda preta, menos as `caixas` (em pixels da tela; `area` é o pedaço da tela que a foto mostra)."""
+    fundo = Image.new("RGB", im.size)
+    for x1, y1, x2, y2 in caixas:
+        c = (max(x1, area[0]) - area[0], max(y1, area[1]) - area[1], min(x2, area[2]) - area[0], min(y2, area[3]) - area[1])
+        if c[2] > c[0] and c[3] > c[1]:
+            fundo.paste(im.crop(c), c[:2])
+    return fundo
+
+
 def para_frente(h):
     """O Windows só deixa trazer uma janela para a frente a quem mandou o último toque: um movimento de mouse de zero pixel resolve."""
     _enviar(_ENT(0, _U(mi=_MOU(0, 0, 0, 0x0001, 0, _marca()))))
@@ -179,6 +197,8 @@ TECLAS = {"enter": 0x0D, "esc": 0x1B, "escape": 0x1B, "tab": 0x09, "backspace": 
           "up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27, "space": 0x20, "espaco": 0x20, "win": 0x5B, "ctrl": 0x11, "control": 0x11, "alt": 0x12, "shift": 0x10,
           "volumeup": 0xAF, "volumedown": 0xAE, "volumemute": 0xAD, "proximafaixa": 0xB0, "faixaanterior": 0xB1, "tocarpausar": 0xB3,
           "=": 0xBB, "mais": 0xBB, "-": 0xBD, "menos": 0xBD, **{f"f{i}": 0x6F + i for i in range(1, 13)}}
+JEITOS = {"Button": ("invocar", "alternar", "expandir"), "SplitButton": ("invocar", "expandir"), "Hyperlink": ("invocar",), "MenuItem": ("invocar", "expandir"), "CheckBox": ("alternar",), "RadioButton": ("selecionar",), "TabItem": ("selecionar",), "ComboBox": ("expandir",), "Edit": ("focar",)}      # o que vale por um clique, sem mexer no mouse. Linha de lista, arquivo e item de árvore ficam com o mouse: o «Invoke» deles abre, e o clique só escolhe
+PAPEIS = {"Button": "botão", "SplitButton": "botão", "Hyperlink": "link", "MenuItem": "menu", "TabItem": "aba", "ListItem": "item", "TreeItem": "item", "DataItem": "linha", "CheckBox": "caixa", "RadioButton": "opção", "Edit": "campo", "ComboBox": "lista"}      # como o papel de cada item vai para a IA
 # fecham a janela, a sessão ou apagam sem lixeira: só a pessoa
 PROIBIDAS = {frozenset(x) for x in (("alt", "f4"), ("win", "l"), ("ctrl", "alt", "delete"), ("ctrl", "shift", "esc"), ("shift", "delete"), ("win", "r"))}
 
@@ -238,6 +258,77 @@ class Rotulos:
                 pass
         t = threading.Thread(target=ler, daemon=True); t.start(); t.join(.35)
         return dict(saida)
+
+    def elemento(self, e, dito, papel, caixa, folga=6):
+        """O item da lista relido agora, no próprio item (não no ponto): o mesmo nome, o mesmo papel, no mesmo lugar (`caixa`, com `folga` pixels), à mostra e ativo. None = mudou, sumiu ou não respondeu.
+        Pelo ponto não dá: logo depois de a página mudar, o Chrome responde «a página inteira» onde está o botão (medido em 18/12/2026)."""
+        saida = [None]
+
+        def ler():
+            try:
+                c = e.Current; r = c.BoundingRectangle
+                if nome(c.Name, 120) == dito and str(c.ControlType.ProgrammaticName).split(".")[-1] == papel and max(abs(r.X - caixa[0]), abs(r.Y - caixa[1]), abs(r.Width - caixa[2]), abs(r.Height - caixa[3])) <= folga and c.IsEnabled and not c.IsOffscreen:
+                    saida[0] = e
+            except Exception:                                  # o item morreu (a página trocou): mudou
+                pass
+        t = threading.Thread(target=ler, daemon=True); t.start(); t.join(.9)      # com a leitura dos links da página correndo ao lado, o Windows demora mais a responder: esperar é mais barato que perguntar à IA de novo
+        return saida[0]
+
+    def _jeitos(self):
+        from System.Windows import Automation as A
+        return {"invocar": (A.InvokePattern.Pattern, lambda p: p.Invoke()), "alternar": (A.TogglePattern.Pattern, lambda p: p.Toggle()), "selecionar": (A.SelectionItemPattern.Pattern, lambda p: p.Select()),
+                "expandir": (A.ExpandCollapsePattern.Pattern, lambda p: p.Collapse() if str(p.Current.ExpandCollapseState) == "Expanded" else p.Expand()),
+                "valor": (A.ValuePattern.Pattern, None)}
+
+    def acionar(self, e, papel, espera=1.5):
+        """Aperta o item pelo jeito que o próprio programa oferece, sem mexer no mouse. False = não há jeito próprio (quem chama usa o mouse). Um campo só recebe o foco se estiver vazio: no que já tem texto,
+        o foco por fora não diz onde fica o cursor, e o clique diz. Se o jeito próprio falha no meio, OSError: o mouse não entra depois, às cegas, numa tela que pode já ser outra."""
+        j, erro = self._jeitos(), []
+        for q in JEITOS.get(papel, ()):
+            try:
+                if q == "focar":
+                    ok, v = e.TryGetCurrentPattern(j["valor"][0], None)
+                    if not ok or v.Current.IsReadOnly or str(v.Current.Value or "") or e.Current.IsPassword:
+                        return False
+                    e.SetFocus(); return True
+                ok, p = e.TryGetCurrentPattern(j[q][0], None)
+            except Exception:
+                return False
+            if not ok:
+                continue
+
+            def fazer():
+                try:
+                    j[q][1](p)
+                except Exception as x:
+                    erro.append(x)
+            t = threading.Thread(target=fazer, daemon=True); t.start(); t.join(espera)      # o «Invoke» de um botão que abre uma janela que trava a de trás só volta quando ela fecha: o aperto já aconteceu
+            if erro:
+                raise OSError(f"o programa não aceitou o aperto ({type(erro[0]).__name__})")
+            return True
+        return False
+
+    def escrever(self, e, texto, nosso="", espera=.8):
+        """Escreve no campo pelo próprio programa (Value), sem teclado nem mouse. Só num campo que está vazio ou só com o que nós escrevemos (`nosso`), que não é senha nem só de leitura.
+        False = nada foi feito: digita como sempre. Depois de escrito, confere lendo de volta; o Chrome demora a mostrar o valor novo (18/12/2026: lido na hora, vinha vazio, e o texto saía duas vezes).
+        Não apareceu? OSError: digitar de novo por cima seria escrever duas vezes."""
+        try:
+            ok, v = e.TryGetCurrentPattern(self._jeitos()["valor"][0], None)
+            if not ok or v.Current.IsReadOnly or e.Current.IsPassword or str(v.Current.Value or "") != nosso:
+                return False
+        except Exception:
+            return False
+        try:
+            v.SetValue(nosso + texto); fim = time.perf_counter() + espera
+            while str(v.Current.Value or "") != nosso + texto:
+                if time.perf_counter() > fim:
+                    raise OSError("o campo não mostrou o texto escrito: olhe a tela antes de escrever de novo")
+                time.sleep(.03)
+            return True
+        except OSError:
+            raise
+        except Exception as x:
+            raise OSError(f"o programa não aceitou o texto ({type(x).__name__}): olhe a tela antes de escrever de novo") from None
 
     def campo(self):
         """(identidade, texto) do campo de texto em foco, ou None: o foco é outra coisa, ou o programa não diz. Lê até 4.000 letras: só interessa saber se há texto e se ele é nosso."""
@@ -479,7 +570,7 @@ class Rotulos:
             E, T = self.E, A.ControlType; igual = A.PropertyCondition
             tipos = [igual(E.ControlTypeProperty, t) for t in (T.Button, T.Hyperlink, T.MenuItem, T.TabItem, T.ListItem, T.CheckBox, T.RadioButton, T.Edit, T.ComboBox, T.SplitButton, T.TreeItem, T.DataItem)]
             self._tipos = A.OrCondition(Array[A.Condition](tipos)); self._filtro = A.AndCondition(Array[A.Condition]([self._tipos, igual(E.IsOffscreenProperty, False), igual(E.IsEnabledProperty, True)]))
-            self._pedido = A.CacheRequest(); self._pedido.Add(E.NameProperty); self._pedido.Add(E.BoundingRectangleProperty); self._pedido.AutomationElementMode = getattr(A.AutomationElementMode, "None")
+            self._pedido = A.CacheRequest(); self._pedido.Add(E.NameProperty); self._pedido.Add(E.BoundingRectangleProperty); self._pedido.Add(E.ControlTypeProperty)      # cada item fica vivo: o número da lista se relê no próprio item
             self._inteiro = A.CacheRequest(); self._inteiro.Add(E.NameProperty); self._inteiro.Add(A.ValuePattern.ValueProperty); self._inteiro.Add(E.ControlTypeProperty)
             self._textos = A.OrCondition(Array[A.Condition]([igual(E.ControlTypeProperty, t) for t in (T.Text, T.Hyperlink, T.Button)]))
             self._todos = A.AndCondition(Array[A.Condition]([self._tipos, igual(E.IsEnabledProperty, True)]))
@@ -494,18 +585,21 @@ class Rotulos:
             ativo.Dispose()
 
     def clicaveis(self, janela):
-        """[(nome, x, y, largura, altura)] dos botões, links, abas, itens e campos que aparecem na janela, em pixels da tela. Uma leitura só, de uma vez (é a parte cara)."""
+        """[(nome, x, y, largura, altura, papel, item)] dos botões, links, abas, itens e campos que aparecem na janela, em pixels da tela. `papel` é o tipo do Windows («Button», «Edit»); `item`, o próprio, vivo. Uma leitura só, de uma vez (é a parte cara)."""
         self._preparar(); saida, dentro = [], paginas(janela)
 
         def ler(h):
             for x in self._achar(h, self._filtro, self._pedido):
                 c = x.Cached; r = c.BoundingRectangle
                 if c.Name and 4 < r.Width < 4000 and 4 < r.Height < 2000:
-                    saida.append((nome(c.Name, 120), r.X, r.Y, r.Width, r.Height))
+                    saida.append((nome(c.Name, 120), r.X, r.Y, r.Width, r.Height, str(c.ControlType.ProgrammaticName).split(".")[-1], x))
         ler(janela)
         for p in dentro if dentro and not self._alcanca(janela) else ():
             ler(p)
-        return list(dict.fromkeys(saida))
+        d = {}
+        for x in saida:                                        # o mesmo item visto pela janela e pela página conta uma vez
+            d.setdefault(x[:6], x)
+        return list(d.values())
 
     def _alcanca(self, janela):
         """Pela janela dá para chegar à página? No Opera GX, não."""
@@ -667,6 +761,17 @@ class TelaWindows:
                     self._tique = p.t; self.pessoa.quando, self.pessoa.motivo = time.perf_counter(), "voltou a usar o computador"
             time.sleep(.015)
 
+    so_mostra = False                                         # modo professor (18/12/2026): nada se clica, digita nem aperta; só a ave aponta
+
+    def _mao(self):
+        """A trava de baixo do modo professor: nenhuma mão se mexe, venha o pedido de onde vier."""
+        if self.so_mostra:
+            raise ValueError("no modo professor eu não faço: só mostro")
+
+    def apontar(self, x, y):
+        """Só a ave voa até lá (na escala da foto); o ponteiro dela fica onde está."""
+        px, py = self._ponto(x, y); self.mostrar("pousar", x=px, y=py)
+
     def _checar(self):
         if self.parou.is_set():
             raise Encerrado(self.motivo)
@@ -742,7 +847,7 @@ class TelaWindows:
 
     def _navegar(self, h, url):
         """Escreve o endereço na barra da aba da frente. Só escreve se o foco foi mesmo para a barra: senão o endereço cairia dentro da página."""
-        r = w.RECT(); u32.GetWindowRect(h, ctypes.byref(r))
+        self._mao(); r = w.RECT(); u32.GetWindowRect(h, ctypes.byref(r))
 
         def na_barra(espera):
             fim = time.perf_counter() + espera
@@ -777,16 +882,16 @@ class TelaWindows:
 
     def fechar_janela(self):
         """Fecha o programa da frente do jeito dele: quem tem algo sem salvar pergunta, como sempre."""
-        self._checar(); h = u32.GetForegroundWindow()
+        self._mao(); self._checar(); h = u32.GetForegroundWindow()
         if h and classe(h) not in ("Progman", "WorkerW", "Shell_TrayWnd"):      # na área de trabalho, «fechar» é desligar o computador
             u32.PostMessageW(h, 0x0010, 0, 0)
 
     def minimizar(self):
-        self._checar(); u32.ShowWindow(u32.GetForegroundWindow(), 6)
+        self._mao(); self._checar(); u32.ShowWindow(u32.GetForegroundWindow(), 6)
 
     def fechar_meus(self):
         """Fecha as abas e janelas que ele abriu, e só elas. Quem tem algo sem salvar pergunta, como sempre. Devolve quantas."""
-        n, meus, self.meus = 0, self.meus, []
+        self._mao(); n, meus, self.meus = 0, self.meus, []
         for q, h, *g in reversed(meus):
             self._checar()
             if not u32.IsWindow(h):
@@ -799,7 +904,7 @@ class TelaWindows:
 
     def abrir_na_frente(self, abrir, site=False, maximo=4.0):
         """Abre e garante que a janela nova (ou, num site, a do navegador que ganhou a aba) apareça na frente, e não piscando na barra de tarefas. Se a pessoa pegar o mouse ou digitar, não rouba a tela dela."""
-        self._checar(); antes, frente = janelas(), u32.GetForegroundWindow(); abas = {self.rotulos.numero(a[2]) for a in self.abas.lista}
+        self._mao(); self._checar(); antes, frente = janelas(), u32.GetForegroundWindow(); abas = {self.rotulos.numero(a[2]) for a in self.abas.lista}
         try:
             _enviar(_ENT(0, _U(mi=_MOU(0, 0, 0, 0x0001, 0, _marca())))); u32.AllowSetForegroundWindow(0xFFFFFFFF)
         except PermissionError:
@@ -840,9 +945,27 @@ class TelaWindows:
         if h and not im and not self.parou.is_set():           # sem a lente, a IA veria o nosso desenho por cima da tela: ele se esconde para esta foto (ou de vez, se a lente morreu), e só se fotografa depois de ele confirmar
             self.escondida.clear(); self.mostrar("esconder", de_vez=self.lente.morta); self.escondida.wait(.4)
         im = im or ImageGrab.grab(area, all_screens=True).convert("RGB")
+        if self.privado:                                       # modo privado: a IA vê só a janela da frente
+            im = so_isso(im, area, self._da_frente())
         p = im.resize((LARGURA_IA, round(im.height * LARGURA_IA / im.width)), Image.BILINEAR); q = p.resize((1024, round(p.height * 1024 / LARGURA_IA)), Image.BILINEAR); g, h = io.BytesIO(), io.BytesIO()
         p.save(g, "JPEG", quality=60); q.save(h, "JPEG", quality=60)
         return t0, Foto(g.getvalue(), h.getvalue(), LARGURA_IA / 1024), q.convert("L").resize((160, 100)), area
+
+    privado = False                                           # modo privado (18/12/2026): voz ou painel
+
+    def _da_frente(self):
+        """O que a IA pode ver no modo privado: a janela da frente e o que é dela por cima (menu, lista que se abre). Área de trabalho e barra de tarefas não são de nenhum programa: tudo preto."""
+        h = u32.GetForegroundWindow()
+        if not h or classe(h) in ("Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"):
+            return []
+        caixas = [caixa(h)]
+
+        def uma(x, _):
+            if x != h and u32.IsWindowVisible(x) and (u32.GetWindow(x, 4) == h or classe(x) == "#32768"):      # 4 = quem é o dono; #32768 = menu
+                caixas.append(caixa(x))
+            return True
+        u32.EnumWindows(_CADA(uma), 0)
+        return caixas
 
     def antecipar(self, foto=True):
         """Ela começou a falar: lê os nomes do que há na janela. Ela respirou: tira a foto. Tudo por trás: quando a frase fechar, já está pronto."""
@@ -898,6 +1021,87 @@ class TelaWindows:
             return achado
         self._adotar(m)
         return self._na_foto(achado)
+
+    # ── botões por número (18/12/2026): a IA escolhe «#12» da lista, e o programa confere o item antes de agir ──
+    MAX_BOTOES = 100                                          # a lista vai em toda pergunta: cem itens são umas 4 mil letras
+    _botoes, _botoes_de = {}, None                            # {número: (nome, x, y, largura, altura, papel, item)} em pixels da tela, e de que janela
+
+    def numerar(self, desde=0.0):
+        """A lista numerada do que se clica na janela da frente, para a IA: «#12 botão «Rotas» 1180 40 80 30», com o retângulo na escala da foto. A leitura tem de ser de depois de `desde`
+        (a última ação); senão lê de novo, aqui, até 0,8 s. Guarda cada número com o lugar dele na tela, para conferir antes de clicar. '' = não há o que numerar."""
+        h, n = u32.GetForegroundWindow(), self._nomes
+        if not (n and n[0] == h and n[1] >= desde and time.perf_counter() - n[1] < 12):
+            saida = [None]
+
+            def ler():
+                try:
+                    saida[0] = h, time.perf_counter(), self.rotulos.clicaveis(h)
+                except Exception:                             # janela que fechou no meio, programa que não fala com a acessibilidade
+                    pass
+            if self.rotulos.ok:
+                t = threading.Thread(target=ler, daemon=True); t.start(); t.join(.8)
+            if not saida[0]:
+                self._botoes = {}; return ""
+            self._nomes = n = saida[0]
+        m = self._monitor(); self._adotar(m)
+        itens = sorted((x for x in n[2] if m[0] <= x[1] + x[3] / 2 < m[2] and m[1] <= x[2] + x[4] / 2 < m[3]), key=lambda x: (round(x[2] / 8), x[1]))[:self.MAX_BOTOES]
+        self._botoes, self._botoes_de = dict(enumerate(itens, 1)), h
+        return "\n".join(f"#{i} {PAPEIS.get(x[5] if len(x) > 5 else '', 'item')} «{nome(x[0], 60)}» " + " ".join(map(str, self._na_foto(x[:5])[1:])) for i, x in self._botoes.items())
+
+    sem_mouse = True                                          # «Trabalhar sem mexer no meu mouse» (painel, ligado de fábrica)
+    _acionado = None                                          # (o item do campo que ele acabou de apertar pelo número, o que ele já escreveu nele)
+
+    def acionar(self, n):
+        """Aperta o #n sem mexer no mouse dela (18/12/2026): pelo jeito do próprio programa (Invoke, Toggle, SelectionItem, ExpandCollapse; num campo vazio, o foco). A ave vai até lá do mesmo jeito.
+        False = não dá (opção desligada, item mudou, sem jeito próprio): quem chama usa o mouse. Mexeu no mouse, para, como sempre."""
+        self._mao()
+        if not self.sem_mouse or self._botoes.get(n) is None:
+            return False
+        self._checar(); b = self._botoes[n]; e = self._item(n)
+        if e is None or not self.rotulos.acionar(e, b[5]):
+            return False
+        x, y = round(b[1] + b[3] / 2), round(b[2] + b[4] / 2); self._acionado = (e, "") if b[5] == "Edit" else None
+        self.mostrar("pousar", x=x, y=y); self.mostrar("clicar", x=x, y=y, l=round(b[3]), a=round(b[4]))
+        return True
+
+    def escrever(self, texto):
+        """Escreve no campo que ele acabou de apertar pelo número, sem teclado (Value). Uma linha só. False = digita como sempre."""
+        self._mao(); a = self._acionado
+        if not (self.sem_mouse and a and texto and "\n" not in texto and len(texto) <= 2000):
+            return False
+        self._checar()
+        try:
+            if not self.rotulos.escrever(a[0], texto, a[1]):
+                self._acionado = None; return False
+        except OSError:
+            self._acionado = None; raise
+        self._acionado = a[0], a[1] + texto; f = self._campo(); self.mostrar("digitar", **f); return True
+
+    def adiantar_numero(self, n):
+        """O cursor já sai para o #n. Se ele vai ser apertado sem o mouse, só a ave vai: o ponteiro dela fica onde está."""
+        b = self._botoes.get(n)
+        if b is None:
+            return
+        if self.sem_mouse and b[5] in JEITOS:
+            self.mostrar("pousar", x=round(b[1] + b[3] / 2), y=round(b[2] + b[4] / 2)); return
+        self.adiantar(*self.ponto_do_numero(n))
+
+    def ponto_do_numero(self, n):
+        """O meio do #n na escala da foto, sem reler: só para o cursor já sair voando."""
+        b = self._botoes.get(n); f = b and self._na_foto(b[:5])
+        return f and (round(f[1] + f[3] / 2), round(f[2] + f[4] / 2))
+
+    def conferir_numero(self, n):
+        """O #n relido agora: (nome, x, y, largura, altura, papel) na escala da foto, se ali ainda está o mesmo item; None se mudou, sumiu ou a janela é outra. Número velho não se clica às cegas."""
+        b = self._botoes.get(n)
+        return (*self._na_foto(b[:5]), b[5] if len(b) > 5 else "") if self._item(n) is not None else None
+
+    def _item(self, n):
+        """O item vivo do #n, relido (`Rotulos.elemento`), ou None."""
+        b = self._botoes.get(n)
+        if not b or len(b) < 7 or not self.rotulos.ok or u32.GetForegroundWindow() != self._botoes_de:
+            return None
+        return self.rotulos.elemento(b[6], b[0], b[5], b[1:5])
 
     def trazer(self, dito):
         """O mesmo, para o que está na página mas fora da parte visível: rola até lá. Mexe na tela: só com o pedido fechado."""
@@ -1017,7 +1221,7 @@ class TelaWindows:
 
     def _mover(self, x, y, palpite=False):
         """Voa até lá em curva, com o cursor de verdade embaixo da ave: a tela reage a quem passa por cima, e a pessoa vê para onde vai. Um piloto por vez: voo novo derruba o anterior, e palpite não derruba clique."""
-        self._checar(); px, py = self._ponto(x, y)
+        self._mao(); self._checar(); px, py = self._ponto(x, y)
         with self._leme:
             if palpite and self._clicando:
                 return
@@ -1034,6 +1238,8 @@ class TelaWindows:
 
     def adiantar(self, x, y):
         """A IA já disse para onde, mas ainda não acabou de falar: o cursor sai voando. Só anda; quem clica é `clicar`, depois de tudo conferido."""
+        if self.so_mostra:
+            return
         def ir():
             try:
                 self._mover(x, y, palpite=True)
@@ -1042,6 +1248,7 @@ class TelaWindows:
         t = threading.Thread(target=ir, daemon=True); self._voo = t, (x, y); t.start()
 
     def clicar(self, x, y, vezes=1):
+        self._mao(); self._acionado = None
         with self._leme:
             self._clicando = True
         try:
@@ -1061,7 +1268,7 @@ class TelaWindows:
             self._clicando = False
 
     def digitar(self, t):
-        alvo = u32.GetForegroundWindow(); self.escrito = 0; self.mostrar("digitar", **self._campo())
+        self._mao(); self._acionado = None; alvo = u32.GetForegroundWindow(); self.escrito = 0; self.mostrar("digitar", **self._campo())
         for i in range(0, len(t), 12):
             self._checar()
             if u32.GetForegroundWindow() != alvo:             # a janela trocou no meio: o resto do texto não cai no lugar errado
@@ -1077,12 +1284,13 @@ class TelaWindows:
 
     def tecla(self, t, mandado=False):
         """`mandado`: ela pediu com todas as letras uma combinação que ele não aperta sozinho («fecha o Word», «bloqueia o computador»)."""
+        self._mao()
         if mandado and {x.strip().lower() for x in str(t).split("+")} == {"win", "l"}:      # o Windows ignora Win+L vindo de programa
             self._checar(); u32.LockWorkStation(); return
         vk = combinacao(t, mandado)
         if not vk:
             raise ValueError(f"tecla «{t}» não é minha")
-        self._checar()
+        self._checar(); self._acionado = None                  # depois de uma tecla, o campo pode ser outro, ou ter mais do que o nosso
         if 0x1B in vk:
             self._nosso_esc = time.perf_counter()
         try:
@@ -1115,7 +1323,7 @@ class TelaWindows:
                 "alt+left": (r.left + round(larg * .03), max(r.top, 0) + 62), "alt+right": (r.left + round(larg * .05), max(r.top, 0) + 62)}.get(t)
 
     def rolar(self, x, y, linhas):
-        self._mover(x, y); self.mostrar("rolar", x=self._onde[0] if self._onde else 0, y=self._onde[1] if self._onde else 0, linhas=linhas)
+        self._mao(); self._mover(x, y); self.mostrar("rolar", x=self._onde[0] if self._onde else 0, y=self._onde[1] if self._onde else 0, linhas=linhas)
         _enviar(_ENT(0, _U(mi=_MOU(0, 0, ctypes.c_ulong(int(-linhas * 40) & 0xFFFFFFFF).value, 0x0800, 0, _marca()))))
 
     def _campo(self):

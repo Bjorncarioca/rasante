@@ -4,7 +4,7 @@ const { spawn } = require('child_process');
 const crypto = require('crypto'), fs = require('fs'), net = require('net'), path = require('path'), agenda = require('./agenda.js'), mac = require('./mac.js'), { MAC } = mac;
 
 const RAIZ = path.resolve(__dirname, '..', '..'), PROVA = process.env.RASANTE_PROVA || '';      // prova: 'camada' (sem motor), 'visivel' (sem motor e a foto enxerga a camada)
-const PADRAO = { atalho: 'Control+Shift+Space', atalho_ver: {}, atalho_provado: '', modelo: 'claude-sonnet-5-5', velocidade: 1, veu: 1, legenda: true, instrucoes: '', sites: '', rotinas: '', microfone: '', dormir_min: 30, pronto: true, gravar: false, chamar: false, so_eu: true, diario: false, passeio: 0, aprender: false, fora: {}, agenda: {}, provedor: 'claude', modelos: {}, esforcos: {}, rapidos: {}, provedores: {}, reservas: [], provados: {}, trocar: true, abertura: true, falar: false, acessivel: false, voz_dele: '', voz_rapidez: 1, chegada: {} };      // microfone aberto, diário e aprender com o uso, só se a pessoa ligar. `fora`: o que ele aprendeu e ela tirou; `agenda`: a rotina → quando se faz sozinha
+const PADRAO = { atalho: 'Control+Shift+Space', atalho_ver: {}, atalho_provado: '', modelo: 'claude-sonnet-5-5', velocidade: 1, veu: 1, legenda: true, instrucoes: '', sites: '', rotinas: '', microfone: '', dormir_min: 30, pronto: true, gravar: false, chamar: false, so_eu: true, diario: false, passeio: 0, aprender: false, fora: {}, agenda: {}, provedor: 'claude', modelos: {}, esforcos: {}, rapidos: {}, provedores: {}, reservas: [], provados: {}, trocar: true, abertura: true, falar: false, acessivel: false, voz_dele: '', voz_rapidez: 1, chegada: {}, sem_mouse: true, notas: '', privado: false };      // microfone aberto, diário e aprender com o uso, só se a pessoa ligar. `fora`: o que ele aprendeu e ela tirou; `agenda`: a rotina → quando se faz sozinha
 let cfg, win, tray, servidor, motor, linha, aberto = false, area = null, solido = false, digitando = false, wcfg, wche;
 
 const arquivo = () => path.join(app.getPath('userData'), 'config.json');
@@ -103,7 +103,7 @@ function receber(m) {
   if (m.tipo === 'abrir') { if (sozinho.vivo() && vivo(wcfg) && !wcfg.isMinimized()) { voltaPainel = true; wcfg.minimize(); } abrir(); return; }                   // disseram «Rasante, ativar»
   if (m.tipo === 'diario') { configurar('diario'); return; }
   if (m.tipo === 'configurar') { configurar(['penas', 'voz', 'ajustes'].includes(m.onde) ? m.onde : 'inicio'); return; }      // «abre o seu painel», «abre as Penas»
-  if (m.tipo === 'ajuste') { const c = {}; if (typeof m.cfg?.falar === 'boolean') c.falar = m.cfg.falar; if (Object.keys(c).length) aplicar(c); if (wcfg && !wcfg.isDestroyed()) wcfg.webContents.send('msg', { tipo: 'ajustado', ...c }); return; }      // «liga a sua voz»
+  if (m.tipo === 'ajuste') { const c = {}; for (const [k, t] of [['falar', 'boolean'], ['privado', 'boolean'], ['notas', 'string']]) if (typeof m.cfg?.[k] === t) c[k] = m.cfg[k]; if (Object.keys(c).length) aplicar(c); if (wcfg && !wcfg.isDestroyed()) wcfg.webContents.send('msg', { tipo: 'ajustado', ...c }); return; }      // «liga a sua voz»
   if (m.tipo === 'posso') { if (m.sim) chegouAHora(m.nome); return; }
   if (m.tipo === 'sem-rotina') { semRotina(m.nome); return; }
   if (m.tipo === 'legenda') { clearTimeout(fechaDepois); fechaDepois = null; } if (sozinha && m.tipo === 'legenda') minha();                  // ela falou: agora o voo é dela

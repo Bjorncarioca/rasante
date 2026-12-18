@@ -1,7 +1,7 @@
 """O motor: liga o ouvido, a tela, a IA e a camada que se vê. A casca (Electron) abre este programa e fala com ele por uma porta desta máquina (`canal.py`).   python -m rasante.motor"""
 import base64, ctypes, json, os, queue, re, sys, threading, time, traceback
 from pathlib import Path
-from . import abertos, aprender, comandos, convivio, fala, fluxos, idioma, penas, provedores, reflexos, travas
+from . import abertos, aprender, comandos, convivio, fala, fluxos, idioma, penas, provedores, reflexos, travas, voo as voo_
 from .caderno import Diario, Habitos, _gravar, _ler
 from .canal import Canal
 
@@ -16,6 +16,11 @@ NO_MAC = """
 - Este computador é um Mac. Escreva as teclas do mesmo jeito («tecla Ctrl+C», «tecla Ctrl+L»): o programa troca por Command sozinho. O menu do programa fica no alto da tela, não na janela. «abrir» usa o nome do aplicativo (Safari, Notas, Mail, Ajustes do Sistema)."""
 
 
+NO_LINUX = """
+- Este computador é Linux (prévia). As teclas são as mesmas do Windows («tecla Ctrl+L»); a tecla Win é a Super. «abrir» usa o nome do programa como aparece no menu (Firefox, Arquivos, Terminal, Configurações).
+- Aqui o programa não lê o nome dos botões nem o texto da página: aponte pela foto, e diga sempre o nome do alvo."""
+
+
 def telas():
     from . import telas_windows
     return telas_windows
@@ -27,12 +32,14 @@ class Motor:
     protegida = "Uma janela protegida do Windows está na frente. Quando ela sair, me peça de novo."
     feitos, dito_no_cartao, vez_fala, quer_cad = (), "", 0, None      # o que se fez desde a última fala, para contar em voz alta
     instrucoes = None                                         # o celular fala de toque e de aplicativo, não de mouse e de janela
+    portaria, mandado, mandados, so_de_fora, etiqueta, SOZINHO = None, None, (), False, "", 25      # pedidos de outros programas (`portaria.py`): o de agora e os que esperam; `so_de_fora`: a ave abriu só para eles
 
     def __init__(self, porta, senha):
         self.cfg, self.sair, self.aberto, self.cancelar = {}, threading.Event(), threading.Event(), threading.Event()
         self.digitadas, self.ouvido, self.cerebro, self.tela, self.com_ia, self.voo = queue.Queue(), None, None, None, "", None
         self.programas, self.tempos = reflexos.Programas(), []
         self.diario, self.habitos, self.dono, self.chamado, self.junto, self._tentou, self.rotinas, self.vez = Diario(), Habitos(), None, None, "", 0.0, {}, 0; self.saber, self.abriu, self._olhando = aprender.Saber(), [], threading.Lock(); self.uso, self.limites, self.vistos = provedores.Uso(), {}, {}      # `junto`: o pedido que veio na mesma frase do «Rasante, ativar»
+        self.mandados, self.recentes, self._fila_mcp = [], {}, threading.Lock()
         self.estado, self.quente, self.desenhou = ("ouvindo", 0.0), False, False; self.ultima = time.time(); self.boca = fala.Boca(lambda tipo, **k: self.canal.enviar(tipo, **k), lambda: self.cfg); self.canal = Canal(porta, senha, self._recado)
 
     # ── o que a camada manda ──
@@ -52,9 +59,13 @@ class Motor:
             if not m.get("chamar"):
                 threading.Thread(target=self._calar, daemon=True).start()
             if self.tela:
-                self.tela.velocidade = m.get("velocidade", 1)
+                self.tela.velocidade, self.tela.sem_mouse = m.get("velocidade", 1), m.get("sem_mouse", True)
+                if getattr(self.tela, "privado", False) != bool(m.get("privado")):      # ligou ou desligou no painel com ele aberto
+                    self.tela.privado = bool(m.get("privado")); self._modos()
             if m.get("pronto") and not self.quente:            # o modelo de voz já fica carregado: ela aperta o atalho e fala
                 self.quente = True; threading.Thread(target=self._esquentar, daemon=True).start()
+            if pasta != (velho.get("pasta") or "") or bool(self.portaria) != (bool(pasta) and m.get("outros_programas", True) is not False):
+                self._abrir_portaria(pasta if m.get("outros_programas", True) is not False else "")
         elif t == "abrir":
             self.vez += 1; self.aberto.set()
         elif t == "fechar":
@@ -106,7 +117,7 @@ class Motor:
         elif t == "esquecer-voz":
             self._dono().perfil = None; self._dono().arquivo and self._dono().arquivo.unlink(missing_ok=True)
         elif t == "acao":
-            a = str(m.get("acao", "")); self.ultima = time.time()
+            a = str(m.get("acao", "")); self.ultima = time.time(); self.so_de_fora = False      # ela pegou: a ave fica aberta como se ela tivesse aberto
             if a == "parar":
                 self.boca.calar(); self.cancelar.set(); self.corrida and self.corrida.para.set()
             elif a in ("pode", "nao"):
@@ -388,7 +399,7 @@ class Motor:
     def _so_abre(self, fala):
         """Os nomes do que esta fala abre, se ela só abre site ou programa conhecido; senão, None."""
         a, resto = reflexos.ler(fala, self.programas, False)
-        return [x["nome"].title() for x in a] if a and not resto and all(x.get("abrir") in reflexos.SITES.values() or str(x.get("abrir", "")).endswith((".lnk", ".exe", ".app")) for x in a) else None
+        return [x["nome"].title() for x in a] if a and not resto and all(x.get("abrir") in reflexos.SITES.values() or str(x.get("abrir", "")).endswith((".lnk", ".exe", ".app", ".desktop")) for x in a) else None
 
     OLHA = 600                                                # segundos entre uma espiada no relógio e outra
 
@@ -457,7 +468,12 @@ class Motor:
         if not a:
             return False
         s, q, n = self.saber, a["que"], travas.nome(a.get("nome", ""), 40)
-        if q == "recado":
+        if q in ("nota", "esquecer_nota"):                    # vale só num programa ou site: fica nos ajustes, onde o painel mostra e muda
+            lugar = travas.nome(a["lugar"], 40); novo, tirou = aprender.sem_nota(self.cfg.get("notas"), lugar) if q == "esquecer_nota" else (aprender.com_nota(self.cfg.get("notas"), lugar, a["texto"]), 1)
+            if tirou:
+                self.cfg["notas"] = novo; self.canal.enviar("ajuste", cfg={"notas": novo})
+            diz = f"Guardei, só para {lugar}: «{travas.nome(a['texto'], 120)}»." if q == "nota" else f"Esqueci a nota de {lugar}." if tirou else f"Não achei nota para {lugar}."
+        elif q == "recado":
             s.recado(a["texto"]); diz = f"Guardei: «{travas.nome(a['texto'], 120)}»."
         elif q in ("rotina", "isso"):
             p = a["passos"] if q == "rotina" else [f"abre {x}" for x in self.abriu[-8:]]
@@ -517,7 +533,7 @@ class Motor:
         if o_que.startswith(("http://", "https://")):
             if not reflexos.dominio(o_que):
                 return "não abri: esse endereço tenta se passar por outro"
-            if not pode and not (self.voo and self.voo.livre) and (p := self._site(o_que, fala)):
+            if not pode and not (self.voo and self.voo.livre and not getattr(self.voo, "de_outro", False)) and (p := self._site(o_que, fala)):
                 if self.tela and self.tela.site_da_frente() == reflexos.dominio(o_que)[0]:      # outro canto do site em que ela já está: nem pergunta, nem abre às cegas
                     return "não abri por endereço: neste site, vá pelos links e menus da página («entrar» com o nome do link)"
                 return "?" + p
@@ -526,7 +542,7 @@ class Motor:
             if o_que in reflexos.SITES.values():
                 self._abri(reflexos.site_de(o_que)[0])
             return None
-        if not (o_que.endswith((".lnk", ".exe", ".app")) and o_que in self.programas.nomes.values() or o_que == "ms-settings:"):
+        if not (o_que.endswith((".lnk", ".exe", ".app", ".desktop")) and o_que in self.programas.nomes.values() or o_que == "ms-settings:"):
             p = self.programas.achar(o_que)
             if not p:
                 return f"não achei um programa chamado «{o_que[:40]}» no menu Iniciar"
@@ -607,7 +623,7 @@ class Motor:
 
     # ── o que o voo conta ──
     def _avisar(self, q, d):
-        self._contar(q, d)
+        self._contar(q, d); self._do_mcp(q, d)
         if self.diario.aberto and "fim" in self.diario.aberto and "onde" not in self.diario.aberto:      # o nome do lugar custa uma olhada na janela: só depois de ela já ter a resposta
             self.diario.marcar(onde=self._lugar())
 
@@ -623,8 +639,13 @@ class Motor:
                 self.feitos, self.dito_no_cartao = [], ""; return
         if q == "diario":
             e("diario"); return
-        if q == "ajuste":                                      # «liga a sua voz», «só escreve»: vale já, e a casca guarda
-            self.cfg.update(d); e("ajuste", cfg=d); self._responder("Pronto: agora eu respondo falando." if d.get("falar") else "Certo: daqui para a frente eu só escrevo."); return
+        if q == "ajuste":                                      # «liga a sua voz», «só escreve», «modo privado»: vale já, e a casca guarda
+            self.cfg.update(d); e("ajuste", cfg=d)
+            if "privado" in d:
+                self.tela and setattr(self.tela, "privado", bool(d["privado"])); self._modos(); self._responder("Modo privado: a IA só vê a janela da frente, e o resto da tela vai preto." if d["privado"] else "Saí do modo privado: a IA volta a ver a tela inteira."); return
+            self._responder("Pronto: agora eu respondo falando." if d.get("falar") else "Certo: daqui para a frente eu só escrevo."); return
+        if q == "modos":                                       # «modo professor», «sai do modo professor»: vale até fechar
+            self._modos(); self._responder("Modo professor: eu mostro onde fazer, e quem faz é você. Para eu voltar a fazer, diga «sai do modo professor»." if d.get("professor") else "Pronto: voltei a fazer por você."); return
         if q == "painel":                                      # «abre o seu painel», «abre as Penas»
             e("configurar", onde=d); return
         if q == "escrever":                                    # o cartão se enche enquanto a IA escreve
@@ -681,7 +702,7 @@ class Motor:
             if s := getattr(self.tela, "site_da_frente", lambda: None)():
                 casa = re.sub(r":\d+$", "", s); nomes = {reflexos.dominio(x["url"])[0]: x["nome"] for x in self.saber.d["sites"] if x.get("url") and reflexos.dominio(x["url"])}
                 return nomes.get(casa) or next((aprender.BONITO.get(n, n.title()) for n, u in reflexos.DE_FABRICA.items() if reflexos.dominio(u)[0] == casa), casa.split(".")[-3 if casa.endswith(".br") and casa.count(".") > 1 else -2].title() if "." in casa else casa)
-            exe = (telas().programa_da_frente() if sys.platform == "darwin" else os.path.splitext(os.path.basename(abertos.programa_da(ctypes.windll.user32.GetForegroundWindow())))[0]).lower(); return PROGRAMA.get(exe, exe.replace("_", " ").title())[:40]
+            exe = (telas().programa_da_frente() if sys.platform != "win32" else os.path.splitext(os.path.basename(abertos.programa_da(ctypes.windll.user32.GetForegroundWindow())))[0]).lower(); return PROGRAMA.get(exe, exe.replace("_", " ").title())[:40]
         except (OSError, IndexError, TypeError, KeyError):
             return ""
 
@@ -695,8 +716,12 @@ class Motor:
         elif porque == "outra voz" and self.voo and self.voo.confirmar:      # um «pode» curtinho dela pode não ser reconhecido: ela precisa saber o que fazer
             self.canal.enviar("recado", texto="Não reconheci a voz. Repita ou toque em Pode")
 
+    def _modos(self):
+        """A etiqueta da ave mostra o modo em que ele está: privado (a IA só vê a janela da frente) e professor (só mostra)."""
+        self.canal.enviar("modos", privado=bool(self.cfg.get("privado")) and self.tela is not None and hasattr(type(self.tela), "privado"), professor=bool(getattr(self.voo, "professor", False)))      # onde a tela não sabe esconder (Mac), a etiqueta não diz «Privado»
+
     def _estado(self, estado, texto=None):
-        self.estado = estado, time.time(); self.canal.enviar("estado", estado=estado, **({} if texto is None else {"texto": texto}))
+        self.estado = estado, time.time(); self.etiqueta = self.etiqueta if texto is None else texto; self.canal.enviar("estado", estado=estado, **({} if texto is None else {"texto": texto}))
 
     def _comecou(self):
         """Ela abriu a boca: a luz da voz volta na hora, e os nomes do que há na janela começam a ser lidos."""
@@ -706,7 +731,7 @@ class Motor:
             self.tela.antecipar(foto=False)
 
     def _ouviu(self, texto, fim):
-        self.canal.enviar("legenda", texto=texto, fim=fim)
+        self.canal.enviar("legenda", texto=texto, fim=fim); self.so_de_fora = self.so_de_fora and not fim
         if fim and travas.mandou_sair(texto):                  # «Rasante, parar»: larga tudo e vai embora
             self.cancelar.set(); self.aberto.clear(); self.canal.enviar("fechar", texto="Até já. Para voltar, diga «Rasante, ativar»." if self.cfg.get("chamar") else "Até já."); self._dizer("Até já."); return
         if fim and travas.mandou_parar(texto):                 # vale no meio de um clique, de um texto ou da espera pela IA
@@ -762,9 +787,89 @@ class Motor:
             self.ultima = time.time(); self.feitos, self.dito_no_cartao = [], ""
             if self.desenhou:                                  # o desenho fica na tela até ela pedir outra coisa
                 self.desenhou = False; self.canal.enviar("limpar", so="desenhos")
+            if (p := self.mandado) and p.estado == "esperando a pessoa" and any(not isinstance(t, voo_.DeOutroPrograma) for t, _ in n):      # ela respondeu à pergunta: o pedido de fora continua
+                p.vai("fazendo")
         elif self.estado[0] == "pronto" and time.time() - self.estado[1] > 2.5:      # mostrou que terminou; volta a ouvir
             self._estado("ouvindo")
-        return n
+        return n or self._de_mcp()
+
+    # ── pedidos de outros programas (Claude Code, Codex, Cursor), pela portaria ──
+    def _abrir_portaria(self, pasta):
+        from . import portaria
+        if self.portaria:
+            self.portaria.fechar(); self.portaria = None
+        try:
+            self.portaria = portaria.Portaria(self, pasta) if pasta else None
+        except Exception as x:                                 # pasta torta, disco cheio: o Rasante segue, só sem atender outros programas
+            print("portaria:", type(x).__name__, x, file=sys.stderr)
+
+    def pedir_de_mcp(self, texto, de):
+        """Entra na fila; a ave abre, se estava fechada, para ela ver o que está sendo feito. Quem faz é o voo, quando ela não está pedindo nada."""
+        from .portaria import Pedido
+        p = Pedido(texto, de)
+        with self._fila_mcp:
+            self.mandados.append(p); self.recentes = dict([*self.recentes.items(), (p.id, p)][-40:])
+        if not self.aberto.is_set():
+            self.so_de_fora = True; self.canal.enviar("abrir")
+        return p
+
+    def pedido_de_mcp(self, qual):
+        return self.recentes.get(qual)
+
+    def estado_de_mcp(self):
+        """O que outro programa pode saber: aberto ou não, ocupado, o que a etiqueta mostra, a pergunta e o resultado só do pedido DELE. O que ela pediu fica com ela."""
+        v, p = self.voo, self.mandado; e = self.estado[0]
+        return {"rasante": "aberto" if self.aberto.is_set() else "fechado, esperando o atalho ou a voz", "ocupado": bool(p or self.corrida or v and (v.ativo or v.confirmar or v.aberta)),
+                "fazendo": (f"{e}: {self.etiqueta}" if e == "agindo" and self.etiqueta else e), "pedido_de_fora": p.conta() if p else None, "na_fila": len(self.mandados)}
+
+    def parar_de_mcp(self, qual=None):
+        """Sem `qual`: para o que estiver fazendo, como o botão de parar («para» vale de qualquer um). Com `qual`: desiste só daquele pedido."""
+        with self._fila_mcp:
+            fora = [p for p in self.mandados if not qual or p.id == qual]; self.mandados = [p for p in self.mandados if p not in fora]
+        for p in fora:
+            p.vai("não fez", "quem pediu desistiu")
+        if not qual or self.mandado and self.mandado.id == qual:
+            self.boca.calar(); self.cancelar.set(); self.corrida and self.corrida.para.set()
+        return True
+
+    def _de_mcp(self):
+        """O próximo pedido de fora, quando ela não está pedindo nada, não está falando e não há pergunta na tela: nunca por cima do dela."""
+        v, agora = self.voo, time.time()
+        if not self.portaria:                                  # o celular não tem portaria: lá o pedido de fora é outro (`celular.DeFora`)
+            return []
+        with self._fila_mcp:
+            velhos = [p for p in self.mandados if agora - p.quando > p.VALE]; self.mandados = [p for p in self.mandados if p not in velhos]
+        for p in velhos:
+            p.vai("não fez", "esperou dez minutos e o Rasante não ficou livre")
+        if not self.mandados or self.mandado or not v or v.ativo or v.confirmar or v.aberta or v.pedido or self.corrida or self.estado[0] not in ("ouvindo", "pronto") or self.ouvido and self.ouvido.aberta():
+            return []
+        with self._fila_mcp:
+            p = self.mandado = self.mandados.pop(0)
+        p.vai("fazendo"); t = voo_.DeOutroPrograma(p.texto); t.de = p.de; self.ultima = time.time(); self.feitos, self.dito_no_cartao = [], ""
+        self.canal.enviar("recado", texto=f"Pedido de fora ({p.de}): {travas.nome(p.texto, 60)}", fica=True); self.diario.disse(f"[{p.de}] {p.texto}")      # na etiqueta, enquanto durar: ela vê que o pedido não é dela
+        return [(t, True)]
+
+    def _do_mcp(self, q, d):
+        """O que aconteceu com o pedido de fora volta para quem pediu."""
+        p = self.mandado
+        if not p:
+            return
+        if q == "agiu":
+            p.feitos.append(travas.nome(d, 200))
+        elif q == "escrever" and d["fim"]:
+            p.resposta = d["texto"][:6000]
+        elif q in ("pergunta", "pergunta_aberta", "rascunho"):
+            p.vai("esperando a pessoa", d)
+        elif q == "senha":
+            p.vai("esperando a pessoa", "é um campo de senha: quem digita é a pessoa")
+        elif q == "diz" and p.estado == "esperando a pessoa" and str(d).startswith("É um campo de senha"):
+            pass
+        elif q in ("desistiu", "venceu", "diz", "ignorou", "cancelou", "tropecou", "ia_caiu", "sem_tela", "parou"):
+            p.vai("feito" if q == "diz" else "não fez", (d or p.resposta or "; ".join(p.feitos[-6:])) if q == "diz" else {"cancelou": "pararam o pedido", "ignorou": "não entendi como um pedido", "venceu": "perguntei à pessoa e ela não respondeu em um minuto", "desistiu": "tentei e não consegui terminar"}.get(q, "não consegui terminar"))
+            self._fim_mcp()
+
+    def _fim_mcp(self):
+        self.mandado = None; self.canal.enviar("recado", texto="", fica=False)
 
     def _chamou_fluxo(self, fala):
         """«Resumo da manhã»: é o nome que ela deu a um fluxo? Quem tem o desenho dele é a casca."""
@@ -795,7 +900,7 @@ class Motor:
 
     def _minha_janela(self):
         """O teclado está na nossa caixa de digitar? Então não é a pessoa voltando ao trabalho dela."""
-        if sys.platform == "darwin":
+        if sys.platform != "win32":
             return telas().pid_da_frente() == self.cfg.get("janela_pid")
         pid = ctypes.c_ulong(); u = ctypes.windll.user32; u.GetWindowThreadProcessId(u.GetForegroundWindow(), ctypes.byref(pid))
         return pid.value == self.cfg.get("janela_pid")
@@ -805,7 +910,7 @@ class Motor:
 
     def _ia(self):
         from .cerebro import SISTEMA
-        SISTEMA = self.instrucoes or SISTEMA + (NO_MAC if sys.platform == "darwin" else "")
+        SISTEMA = self.instrucoes or SISTEMA + (NO_MAC if sys.platform == "darwin" else NO_LINUX if sys.platform.startswith("linux") else "")
         fila, recados, quer = self._fila(), self._recados(), self._chave_da_ia()      # mudou a escolha, o modelo, a chave ou um recado: abre de novo
         if self.cerebro and self.com_ia == quer and self.cerebro.vivo():
             return self.cerebro
@@ -823,7 +928,10 @@ class Motor:
         from .voo import Voo
         self.cancelar.clear(); self.abriu = []; self.ultima = time.time(); e, minha = self.canal.enviar, self.vez
         aquece = threading.Thread(target=self._ia, daemon=True); aquece.start()
-        self.tela = TelaWindows(self._mostrar, self.cfg.get("velocidade", 1), self._minha_janela, lambda: self.cfg.get("janela_pid"), lambda: self.cfg.get("janela") if self.cfg.get("gravar") else 0)
+        try:
+            self.tela = TelaWindows(self._mostrar, self.cfg.get("velocidade", 1), self._minha_janela, lambda: self.cfg.get("janela_pid"), lambda: self.cfg.get("janela") if self.cfg.get("gravar") else 0); self.tela.sem_mouse, self.tela.privado = self.cfg.get("sem_mouse", True), bool(self.cfg.get("privado"))      # «Trabalhar sem mexer no meu mouse» e «Modo privado», do painel
+        except OSError as x:                                   # no Linux: sessão Wayland, X fora do ar. Ela precisa saber o porquê, não «algo deu errado»
+            self.aberto.clear(); e("fechar", texto=f"Não consigo ver a tela: {x}."); return
 
         try:
             try:
@@ -832,7 +940,7 @@ class Motor:
                 if self.ouvido:
                     self.ouvido.fechar(); self.ouvido = None
                 print(x, file=sys.stderr); self._responder("Não consegui ligar o microfone. Você pode digitar o pedido.")
-            aquece.join(20); self._estado("ouvindo"); self.tela.pessoa.ligar()
+            aquece.join(20); self._estado("ouvindo"); self._modos(); self.tela.pessoa.ligar()
             if self.junto:
                 self._fazer_o_junto()
             else:
@@ -845,9 +953,11 @@ class Motor:
                     self.ultima = time.time()
                 if time.time() - self.ultima > 60 * max(1, self.cfg.get("dormir_min", 30)):
                     e("fechar", texto="Fechei por falta de uso."); return True
+                if self.so_de_fora and not self.mandado and not self.mandados and not (self.voo and (self.voo.ativo or self.voo.confirmar or self.voo.aberta)) and time.time() - self.ultima > self.SOZINHO:      # abriu só para o pedido de outro programa, e ela não usou: fecha sozinho, e o microfone desliga
+                    self.so_de_fora = False; e("fechar", texto=""); return True
                 return self.sair.is_set() or not self.aberto.is_set() or self.tela.parou.is_set() or self.canal.caiu.is_set()
             v = self.voo = Voo(self.tela, self._ia(), self._falas, self._avisar, parar=acabou, cancelar=self.cancelar, reflexo=lambda f, nav: reflexos.ler(f, self.programas, nav, self.tela.visivel), abrir=self._abrir, falando=lambda: bool(self.ouvido and self.ouvido.aberta()), respiro=lambda: self.ouvido and self.ouvido.respiro(), clique_em=reflexos.clique_em, site=self._site, habitos=self.habitos, quer_ler=reflexos.quer_ler, quer_achar=reflexos.quer_achar)
-            v.calou = lambda: self.ouvido.calou if self.ouvido and self.ouvido.calou else time.perf_counter(); v.criar = self._criar
+            v.calou = lambda: self.ouvido.calou if self.ouvido and self.ouvido.calou else time.perf_counter(); v.criar = self._criar; v.notas = lambda janela, site: aprender.notas_daqui(self.cfg.get("notas"), janela, site)
             v.voar(lambda: False)
             if self.tela.parou.is_set():
                 e("fechar")
@@ -855,6 +965,12 @@ class Motor:
             traceback.print_exc(); e("fechar", texto=f"Algo deu errado ({type(x).__name__}).")
         finally:
             self.corrida and self.corrida.para.set()
+            if self.vez == minha:                              # fechou: o pedido de fora que estava no meio, e os que esperavam, não se fazem às escondidas depois
+                with self._fila_mcp:
+                    fora, self.mandados = [*([self.mandado] if self.mandado else []), *self.mandados], []
+                for p in fora:
+                    p.vai("não fez", "o Rasante foi fechado antes de terminar")
+                self.mandado and self._fim_mcp(); self.so_de_fora = False
             self.vez == minha and self.aberto.clear()          # abriram de novo enquanto esta fechava: a próxima volta atende
             self.diario.fechar(); self.tela.fechar(); self.tela = self.voo = None; self.dono and self.dono.gravar()
             if self.ouvido:
@@ -876,6 +992,8 @@ class Motor:
             else:
                 self._escutar_nome()
         self._calar()
+        if self.portaria:                                      # fechado de vez: o endereço sai da pasta, e quem chamar ouve que ele está fechado
+            self.portaria.fechar()
         if self.cerebro:
             self.cerebro.fechar()
 

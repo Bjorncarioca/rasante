@@ -109,6 +109,24 @@ class Ensinar(unittest.TestCase):
         for t in ("cria a rotina reunião", "faz uma rota até a Savassi", "cria um documento", "chama o Marcelo", "salva este arquivo como contrato", "cria a rotina um dois três quatro cinco seis: abre o Gmail"):
             self.assertIsNone(a.ensinou(t), t)
 
+    def test_nota_por_programa(self):
+        """18/12/2026: «no Gmail, sempre…» vale só no Gmail; sem «sempre», «nunca» ou «a partir de agora» é pedido, não nota."""
+        e = lambda t: (lambda x: x and (x["que"], x.get("lugar"), x.get("texto")))(a.ensinou(t))
+        self.assertEqual(e("No Gmail, sempre assina Abraço, Matheus."), ("nota", "Gmail", "Sempre assina Abraço, Matheus")); self.assertEqual(e("Rasante, no WhatsApp nunca manda áudio"), ("nota", "WhatsApp", "Nunca manda áudio"))
+        self.assertEqual(e("Sempre que eu estiver no Excel, usa vírgula nos decimais"), ("nota", "Excel", "Usa vírgula nos decimais")); self.assertEqual(e("A partir de agora, no Google Docs, escreve em tópicos"), ("nota", "Google Docs", "Escreve em tópicos"))
+        self.assertEqual(e("Quando eu estiver no Gmail, sempre responde em português"), ("nota", "Gmail", "Sempre responde em português")); self.assertEqual(e("Esquece a nota do Gmail."), ("esquecer_nota", "Gmail", None)); self.assertEqual(e("apaga as notas do Word"), ("esquecer_nota", "Word", None))
+        self.assertEqual(e("Lembra que no Gmail eu assino Matheus")[0], "recado", "lembrete geral continua recado")
+        for t in ("No Gmail, procura o e-mail do Marcelo", "no gmail sempre aparece isso?", "no banco, sempre usa a senha 4321", "no Gmail, sempre", "na loja, abre os pedidos", "no YouTube toca a música de sempre", "no gmail, não precisa me perguntar mais"): self.assertIsNone(a.ensinou(t), t)
+
+    def test_nota_vale_so_na_janela_dela(self):
+        n = "Gmail = Assine Abraço, Matheus\nWord = Use Arial 12\nGoogle = Nunca abra o Google Fotos\nadmin.loja.com.br = Confira o estoque antes"
+        self.assertEqual(a.notas_daqui(n, "Caixa de entrada (3) - eu@x.com - Gmail - Google Chrome", "mail.google.com"), [("Gmail", "Assine Abraço, Matheus")], "o «Google» do nome do navegador não conta")
+        self.assertEqual(a.notas_daqui(n, "Entrada - Google Chrome", "mail.google.com"), [("Gmail", "Assine Abraço, Matheus")], "pelo endereço do site que se chama Gmail"); self.assertEqual(a.notas_daqui(n, "Documento1 - Word", ""), [("Word", "Use Arial 12")])
+        self.assertEqual(a.notas_daqui(n, "Pedidos - Opera", "admin.loja.com.br"), [("admin.loja.com.br", "Confira o estoque antes")]); self.assertEqual(a.notas_daqui(n, "Outlook - Edge", "outlook.live.com"), []); self.assertEqual(a.notas_daqui(n, "Wordle - Google Chrome", "wordle.com"), [], "palavra inteira: Wordle não é Word")
+        self.assertEqual(a.notas_daqui(n, "Pedidos - Opera", "golpe-admin.loja.com.br.mau.com"), [], "o endereço que tenta se passar pelo dela"); self.assertEqual(a.notas_daqui("", "Gmail", "mail.google.com"), [])
+        t = a.com_nota("", "Gmail", "Assine Matheus"); t = a.com_nota(t, "Gmail", "Responda em português"); t = a.com_nota(t, "gmail", "assine matheus"); self.assertEqual(a.notas(t), [("Gmail", "Responda em português"), ("gmail", "assine matheus")], "a mesma nota não se repete")
+        t = a.com_nota(t, "Word", "Use Arial"); self.assertEqual(a.sem_nota(t, "GMAIL"), ("Word = Use Arial", 2)); self.assertEqual(a.sem_nota(t, "Excel"), (t, 0)); self.assertEqual(a.notas("lixo\n= x\nGmail =\nWord = ok"), [("Word", "ok")])
+
     def test_rotina_so_abre(self):
         s = a.Saber(); self.assertFalse(s.rotina("limpa", ["apaga tudo", "envia o relatório"])); self.assertEqual(s.d["rotinas"], []); self.assertTrue(s.rotina("obra", ["abre o Gmail", "paga o boleto"])); self.assertEqual(s.d["rotinas"][0]["passos"], ["abre o Gmail"])
 
@@ -148,7 +166,7 @@ class Guardar(unittest.TestCase):
             b.execute("insert into urls values(?,?,?)", (i, u, t)); b.execute("insert into visits values(?,?,?,?)", (i, i, q(d), tr))
         b.commit(); b.close(); v = a.visitas(f); self.assertEqual([(u, t) for _, u, t in v], [("https://a.com/", "A"), ("https://b.com/", "")]); self.assertAlmostEqual((agora - v[0][0]).total_seconds(), 86400, delta=2)
         self.assertEqual(a.visitas(Path(self.pasta, "não existe")), []); f.write_bytes(b"nada" * 500); self.assertEqual(a.visitas(f), [])
-        g = Path(self.pasta, "Google/Chrome/User Data/Default"); g.mkdir(parents=True); (g / "History").write_bytes(b""); self.assertEqual(a.historicos({"LOCALAPPDATA": self.pasta, "APPDATA": self.pasta}), [g / "History"])
+        g = Path(self.pasta, ".config/google-chrome/Default" if sys.platform.startswith("linux") else "Google/Chrome/User Data/Default"); g.mkdir(parents=True); (g / "History").write_bytes(b""); self.assertEqual(a.historicos({"LOCALAPPDATA": self.pasta, "APPDATA": self.pasta, "HOME": self.pasta}), [g / "History"])      # no Linux, o Chrome guarda em ~/.config
 
 
 class Chamar(unittest.TestCase):
