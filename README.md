@@ -68,7 +68,14 @@ voice models (about 700 MB) from the release page, checks every download against
 Rasante, go to **Intelligence** and pick your AI. To uninstall: `powershell -File $env:LOCALAPPDATA\Rasante\instalar.ps1 -remover`,
 then delete the folder.
 
-**macOS:** see [`mac/COMO-INSTALAR.txt`](mac/COMO-INSTALAR.txt).
+**macOS 13 or newer** (Apple chip or Intel): open Terminal and run
+
+```bash
+curl -fsSL https://github.com/Bjorncarioca/rasante/releases/download/mac-1.0.1/instalar.sh | bash
+```
+
+It picks the right file for your Mac, checks its SHA-256, installs Rasante in Applications and gets the voices ready. Then the
+bird asks for three Mac permissions (Microphone, Screen Recording, Accessibility). Details: [`mac/COMO-INSTALAR.txt`](mac/COMO-INSTALAR.txt).
 
 **Android (preview):** the app (`celular/`) hears on the phone, sees the screen and taps; the brain (`rasante/celular.py`) runs on
 a server of yours, with your AI. Build the app with your server address: `./gradlew assembleRelease -Pservidor=wss://your-server/rasante/ws`.

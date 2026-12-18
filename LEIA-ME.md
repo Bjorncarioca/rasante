@@ -131,7 +131,14 @@ nome e a ave, `interface/batizar.py`), os atalhos na Área de Trabalho e no menu
 no painel, em Inteligência, escolha a sua IA. Para tirar: `powershell -File $env:LOCALAPPDATA\Rasante\instalar.ps1 -remover` e
 apague a pasta. Modelos: nemo-parakeet-tdt-0.6b-v3 int8 (CC BY 4.0), Silero VAD 6.2 (MIT), 3D-Speaker CAM++ (Apache 2.0).
 
-**Mac:** `mac/COMO-INSTALAR.txt`.
+**Mac (macOS 13 ou mais novo, chip Apple ou Intel):** abra o Terminal e rode
+
+```bash
+curl -fsSL https://github.com/Bjorncarioca/rasante/releases/download/mac-1.0.1/instalar.sh | bash
+```
+
+Ele escolhe o arquivo certo para o seu Mac, confere a impressão digital, instala em Aplicativos e deixa as vozes prontas. Depois a
+ave pede as três licenças do Mac (Microfone, Gravação de Tela, Acessibilidade). Detalhes: `mac/COMO-INSTALAR.txt`.
 
 ## Provas
 
