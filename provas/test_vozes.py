@@ -57,7 +57,7 @@ class DeQuemE(unittest.TestCase):
         d = vz.Dono(); self.assertFalse(d.outra(alto(2)), "sem cadastro, ouve todo mundo"); self.assertFalse(d.outra(alto(.4), True))
 
     def test_o_sim_se_confere_ate_curtinho(self):
-        for nota, s, quer in ((.25, .5, False), (.15, .5, True), (.9, .2, True), (.28, 1.5, True), (.32, 1.5, False)): self.assertEqual(self.dono(nota).outra(alto(s), True), quer, (nota, s))
+        for nota, s, quer in ((.25, .7, False), (.15, .7, True), (.0, .3, False), (.15, .5, False), (.28, 1.5, True), (.32, 1.5, False)): self.assertEqual(self.dono(nota).outra(alto(s), True), quer, (nota, s))
 
     def test_a_assinatura_acompanha_devagar_e_so_quando_e_ela(self):
         d = self.dono(.8, .4, .1); p = d.perfil.copy(); d.outra(alto(2)); self.assertTrue(.99 < float(p @ d.perfil) < 1); self.assertTrue(d.mexeu); p = d.perfil.copy(); d.outra(alto(2)); d.outra(alto(2)); self.assertEqual(float(abs(p - d.perfil).max()), 0)

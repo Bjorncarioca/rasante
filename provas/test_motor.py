@@ -214,7 +214,7 @@ class Motor(unittest.TestCase):
         finally: Ouvido.morto = False
 
     def test_pergunta_aberta_volta_a_ouvir(self):
-        Ia.roteiro = [[{"acao": "perguntar", "diz": "Qual padaria?"}]]; self.abre(); n = len(self.vistos); self.manda(tipo="acao", acao="pedido:clica nela"); self.ate(lambda v: v.get("texto") == "Qual padaria?"); self.assertEqual(self.novos(n)[-1], "ouvindo")
+        Ia.roteiro = [[{"acao": "perguntar", "diz": "Qual padaria?"}], [{"acao": "perguntar", "diz": "Qual padaria?"}]]; self.abre(); n = len(self.vistos); self.manda(tipo="acao", acao="pedido:clica nela"); self.ate(lambda v: v.get("texto") == "Qual padaria?"); self.assertEqual(self.novos(n)[-1], "ouvindo")
 
     def test_resposta_comprida_fica_o_tempo_de_ler(self):
         self.m.tela = None; self.m._avisar("diz", "x" * 140); time.sleep(.05); n = len(self.vistos); self.m.estado = self.m.estado[0], self.m.estado[1] - 4; self.m._falas(); time.sleep(.05); self.assertEqual(self.novos(n), []); self.m.estado = self.m.estado[0], self.m.estado[1] - 10; self.m._falas(); time.sleep(.05); self.assertEqual(self.novos(n)[-1:], ["ouvindo"])

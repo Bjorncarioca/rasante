@@ -248,7 +248,7 @@ def _n(v):
 
 class Saber:
     """O que foi aprendido, em aprendido.json. `uso` é refeito a cada olhada; o que ela ensinou falando fica até ela mandar esquecer. `fora` (o que ela tirou): {«rotina:bom dia»: quando}; ensinar de novo depois disso traz de volta."""
-    TIPOS = ("sites", "rotinas", "recados")
+    TIPOS = ("sites", "rotinas", "recados", "palavras")
 
     def __init__(self, pasta="", agora=time.time):
         self.arquivo, self.agora = Path(pasta) / "aprendido.json" if pasta else None, agora; d = _ler(self.arquivo) if self.arquivo else {}
@@ -271,6 +271,10 @@ class Saber:
 
     def _por(self, tipo, item):
         c = self.chave(tipo, item); self.d["fora"].pop(c, None); self.d["recados"] = self.d["recados"][-39:]; self.d[tipo] = [x for x in self.d[tipo] if self.chave(tipo, x) != c] + [{**item, "de": "voz", "desde": int(self.agora())}]; self.gravar()
+
+    def palavra(self, ouvido, certo):
+        """O transcritor escreve `ouvido` quando ela diz `certo`."""
+        self._por("palavras", {"nome": ouvido, "certo": certo})
 
     def recado(self, texto):
         self._por("recados", {"texto": texto})

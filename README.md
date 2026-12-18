@@ -84,6 +84,11 @@
   the sites you use most and suggests routines from your browser history, on this computer only.
 - **Only your voice.** After you read three sentences, it answers only you; "stop" works from anyone. It ignores the TV
   and the conversation around you.
+- **Talk over it and it stops.** The microphone removes what your own computer is playing, so your voice always wins (about 0.3 s
+  to go quiet, measured) and a video playing on the PC is never taken for a request.
+- **It does, it does not narrate.** One short sentence when you ask something; silence when you only gave an order. Prefer to hear
+  everything? There is a switch for that, and another to act without asking (only unrequested payments are still confirmed).
+- **It knows your words.** IDE, GitHub, the programs on your computer. "When I say X, it is Y" teaches it a new one.
 - **It answers out loud,** with a voice that runs on your computer (Supertonic 3), or your system voices, or ElevenLabs.
   Turn it on in Settings or say "liga a sua voz".
 - **Accessible.** No mouse, no keyboard, no need to see the screen: in accessible mode it reads everything out loud.

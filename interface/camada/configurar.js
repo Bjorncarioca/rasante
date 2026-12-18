@@ -1,5 +1,5 @@
 // O painel do Rasante. Só fala com a casca pela `ponte`: quem quiser mostrar este painel em outro lugar (o Admin) entrega outra `ponte` com as mesmas funções.
-const CAMPO = { diario: 'diario2', abertura: 'aberturaLigada' }, C = ['velocidade', 'abertura', 'veu', 'legenda', 'pronto', 'gravar', 'chamar', 'so_eu', 'diario', 'aprender', 'falar', 'voz_rapidez', 'sem_mouse', 'privado'], el = (k) => $(CAMPO[k] || k);
+const CAMPO = { diario: 'diario2', abertura: 'aberturaLigada' }, C = ['velocidade', 'abertura', 'veu', 'legenda', 'pronto', 'gravar', 'chamar', 'so_eu', 'diario', 'aprender', 'falar', 'voz_rapidez', 'sem_mouse', 'privado', 'autonomia', 'falar_tudo'], el = (k) => $(CAMPO[k] || k);
 const ABAS = ['inicio', 'penas', 'agenda', 'fluxo', 'diario', 'rotinas', 'sites', 'memoria', 'ia', 'voz', 'ajustes', 'passeio'], DESENHOS = {}, OUVINTES = [];      // cada tela mora no seu arquivo: lá ela diz como se desenha e o que quer ouvir do motor
 let abrir; const pronto = new Promise((r) => { abrir = r; });      // os ajustes já foram lidos
 let cfg = {}, tecla = '', sabe = {}, dias = [], aba = '';
@@ -17,10 +17,10 @@ const linhas = (t) => String(t || '').split('\n').map((l) => l.trim()).filter(Bo
 const lista = {
   sites: () => linhas(cfg.sites).map(dupla).filter(([n, u]) => n && u).map(([nome, url]) => ({ nome, url, de: 'mao' })),
   rotinas: () => linhas(cfg.rotinas).map(dupla).map(([nome, p]) => ({ nome, passos: p.split(/[;,]/).map((x) => x.trim()).filter(Boolean), de: 'mao' })).filter((x) => x.nome && x.passos.length),
-  recados: () => linhas(cfg.instrucoes).map((t) => ({ texto: t.replace(/^- /, ''), de: 'mao' })),
+  recados: () => linhas(cfg.instrucoes).map((t) => ({ texto: t.replace(/^- /, ''), de: 'mao' })), palavras: () => [],      // «quando eu falo ideia, é IDE»: só se ensina falando; aqui se vê e se tira
 };
 const escrita = {
-  sites: (l) => ({ sites: l.map((x) => `${x.nome} = ${x.url}`).join('\n') }), rotinas: (l) => ({ rotinas: l.map((x) => `${x.nome} = ${x.passos.join('; ')}`).join('\n') }), recados: (l) => ({ instrucoes: l.map((x) => x.texto).join('\n') }),
+  sites: (l) => ({ sites: l.map((x) => `${x.nome} = ${x.url}`).join('\n') }), rotinas: (l) => ({ rotinas: l.map((x) => `${x.nome} = ${x.passos.join('; ')}`).join('\n') }), recados: (l) => ({ instrucoes: l.map((x) => x.texto).join('\n') }), palavras: () => ({}),
 };
 const chave = (tipo, x) => `${tipo.slice(0, -1)}:${pal(x.nome || x.texto)}`, agoraS = () => Math.floor(Date.now() / 1000);
 function valendo(tipo) {
@@ -189,7 +189,7 @@ $('somarSite').onsubmit = async (e) => {
 
 // ── memória ──
 function pintarMemoria() {
-  const l = valendo('recados'); $('listaRecados').replaceChildren(...l.map((r) => { const i = novo('li'), d = novo('div'); d.append(novo('p', '', r.texto), novo('small', '', maiuscula(ORIGEM[r.de]))); i.append(d, botao('t', 'Tirar', () => tirar('recados', r, 'Tirei.'), `Tirar: ${r.texto}`)); return i; }));
+  const l = [...valendo('recados').map((r) => ({ ...r, tipo: 'recados' })), ...valendo('palavras').map((r) => ({ ...r, tipo: 'palavras', texto: `Quando ouvir «${r.nome}», entender «${r.certo}»` }))]; $('listaRecados').replaceChildren(...l.map((r) => { const i = novo('li'), d = novo('div'); d.append(novo('p', '', r.texto), novo('small', '', maiuscula(ORIGEM[r.de]))); i.append(d, botao('t', 'Tirar', () => tirar(r.tipo, r, 'Tirei.'), `Tirar: ${r.texto}`)); return i; }));
   if (!l.length) $('listaRecados').append(novo('li', 'vazio', 'Nada guardado ainda. Quando você disser «lembra que…», aparece aqui.'));
 }
 $('somarRecado').onsubmit = async (e) => { e.preventDefault(); const t = $('rTexto').value.trim().replace(/\s+/g, ' '); if (!t) return; await guardar(escrita.recados([...lista.recados().filter((r) => pal(r.texto) !== pal(t)), { texto: t }])); e.target.reset(); avisar('Guardado.'); pintar(); };

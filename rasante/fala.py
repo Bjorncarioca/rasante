@@ -251,6 +251,20 @@ class DaCasa:
             b = r.read(); i = b.find(b"data"); return np.frombuffer(b[i + 8:][:(len(b) - i - 8) // 2 * 2], "<i2"), int.from_bytes(b[24:28], "little")
 
 
+OFERECE = re.compile(r"\b(?:quer que eu|posso (?:ajudar|fazer)|o que mais|mais alguma|algo mais|qual (?:e )?o proximo|deseja|se quiser|me (?:avise|diga|fale)|estou (?:aqui|a disposicao)|e so (?:pedir|falar)|pode pedir)\b")
+
+
+def curta(texto, letras=100):
+    """O que se diz em voz alta: uma frase, e só. O resto está escrito na tela. Castro, 18/12/2026: «sempre resumo coisa breve»; oferta de ajuda e «qual é o próximo passo?» não se dizem."""
+    f = [x.strip() for x in re.split(r"(?<=[.!?])\s+|\n+", dizivel(texto, False)) if x.strip()]; f = [x for x in f if not OFERECE.search(liso(x))]
+    if not f:
+        return ""
+    t = f[0]
+    if len(t) > letras:
+        i = max(t.rfind(c, 0, letras) for c in (", ", "; ", ": ")); i = i if i > 35 else t.rfind(" ", 0, letras); t = t[:i].rstrip(" ,;:") + "."
+    return t
+
+
 class PorCima:
     """Ela falou enquanto ele falava? A voz dele sai da caixa de som e volta pelo microfone: só a DELA, conhecida pelo cadastro, corta a fala. Devolve o som do que ela já disse, ou None."""
     LIMITE, TEM = .42, 26000                                   # a nota de quem não é ela fica até 0,33 (`vozes.py`); guarda 1,6 s
@@ -326,7 +340,7 @@ class Boca:
     def dizer(self, texto, onde="camada", voz="", rapidez=0):
         """Põe na fila e devolve o número da fala. `espere(numero)` espera ela acabar de tocar."""
         with self.trava:
-            self.n += 1; n = self.n; self.vivas.add(n); self.fim[n] = threading.Event(); self.fila.put((n, str(texto or "")[:6000], onde, voz, rapidez))
+            self.disse = [*self.disse[-3:], (time.time(), set(re.findall(r"[a-z0-9]{3,}", liso(texto))))]; self.n += 1; n = self.n; self.vivas.add(n); self.fim[n] = threading.Event(); self.fila.put((n, str(texto or "")[:6000], onde, voz, rapidez))
             for velho in [k for k in self.fim if k < n - 40]:
                 self.fim.pop(velho)
             if not self.linha or not self.linha.is_alive():
@@ -344,6 +358,12 @@ class Boca:
                 e.set()
         if falava:
             self.enviar("calar")
+
+    disse = []
+
+    def repete(self, texto, prazo=12):
+        """Isto é o que ele mesmo acabou de dizer, ouvido de volta? Só para frase de três palavras ou mais, quase toda com as palavras dele: o «sim» e o «abre» dela nunca são eco."""
+        p = re.findall(r"[a-z0-9]{3,}", liso(texto)); return len(p) >= 3 and any(time.time() - t < prazo + len(d) * .5 and sum(x in d for x in p) >= .8 * len(p) for t, d in self.disse)
 
     def tocou(self, n):
         """A tela acabou de tocar a fala `n`."""

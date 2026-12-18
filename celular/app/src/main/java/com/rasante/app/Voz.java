@@ -76,14 +76,14 @@ final class Voz {
         } catch (IOException | OrtException | RuntimeException | LinkageError | OutOfMemoryError e) { Log.w("Rasante", "voz", e); return q; }
     }
 
-    /** De quem é este trecho? `estrito`: há uma pergunta na tela esperando o «pode»: na dúvida, não é ela. `eco`: o próprio celular estava falando; a voz dele, medida contra a dela, nunca passou de 0,26. */
+    /** De quem é este trecho? `estrito`: há uma pergunta na tela esperando o «pode». `eco`: o próprio celular estava falando, ou tocando um vídeo; a voz dele, medida contra a dela, nunca passou de 0,26. */
     int quem(short[] q, int n, boolean estrito, boolean eco) {
         if (perfil == null) return ELA;
         try {
             float[] x = Som.aparar(Som.flutua(q, n)); float dura = x.length / (float) Som.HZ, limite = -1; for (float[] l : LIMITES) if (dura >= l[0]) { limite = l[1]; break; }
             if (eco) limite = dura >= .6f ? .30f : 2;
-            if (limite < 0 && estrito && dura >= .35f) limite = .20f;
-            if (limite < 0) return estrito ? OUTRA : CURTA;
+            if (limite < 0 && estrito && dura >= .6f) limite = .20f;
+            if (limite < 0) return CURTA;      // o «pode» dela dura 0,3 s e era sempre recusado (18/12/2026): curta assim não diz de quem é, e vale quem falou por último
             float[] v = assinatura(c, x.length > 6 * Som.HZ ? java.util.Arrays.copyOfRange(x, x.length - 6 * Som.HZ, x.length) : x); nota = parecido(v, perfil); if (Guarda.teste(c)) Log.i("Rasante", String.format(java.util.Locale.ROOT, "voz %.2f em %.1f s", nota, dura));
             if (nota > .55f && dura >= 1.6f && !eco) { float[] p = new float[192]; for (int i = 0; i < 192; i++) p[i] = .97f * perfil[i] + .03f * v[i]; perfil = unitario(p); if (++aprendeu % 20 == 0) guardar(perfil, em); }      // é ela, sem dúvida: a assinatura acompanha o aparelho e o dia, bem devagar
             return nota < limite ? OUTRA : ELA;

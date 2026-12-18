@@ -55,6 +55,16 @@ final class Ouvido {
         if (sim == outroGrava) return; outroGrava = sim;
         if (sim) { alheia = true; outroApp++; if (!avisouOutro) { avisouOutro = true; h.post(() -> o.avisa("Outro aplicativo está usando o microfone: fico quieto")); } }
     }
+    // ── o som do próprio celular: com um Reel ou um vídeo tocando no alto-falante, o que chega ao microfone é o vídeo (18/12/2026)
+    private volatile boolean midia; private int olhouMidia; private static final java.util.regex.Pattern CHAMOU = java.util.regex.Pattern.compile("(?iu)^\\W*(?:(?:ei|oi|ô|o|fala|hey)\\W+)?[rh]a[sz]ante\\b.*", java.util.regex.Pattern.DOTALL);
+    private void ouvirMidia() {
+        boolean sim = false; android.media.AudioManager a = (android.media.AudioManager) c.getSystemService(Context.AUDIO_SERVICE);
+        try {
+            if (a.isMusicActive()) for (android.media.AudioPlaybackConfiguration x : a.getActivePlaybackConfigurations()) { int u = x.getAudioAttributes().getUsage(); if (u == android.media.AudioAttributes.USAGE_MEDIA || u == android.media.AudioAttributes.USAGE_GAME || u == android.media.AudioAttributes.USAGE_UNKNOWN) { sim = true; break; } }
+            if (sim) for (android.media.AudioDeviceInfo d : a.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) { int q = d.getType(); if (q == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || q == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET || q == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES || q == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET || q == android.media.AudioDeviceInfo.TYPE_USB_HEADSET) { sim = false; break; } }      // no fone, o microfone não ouve o vídeo
+        } catch (RuntimeException ignora) { }
+        if (sim != midia) { midia = sim; if (Guarda.teste(c)) Log.i("Rasante", sim ? "mídia tocando" : "mídia parou"); }
+    }
     private boolean quieto() { return outroGrava || SystemClock.uptimeMillis() - outroAte < 1500; }
     /** Há uma pergunta na tela: até a resposta curtinha tem de ser dela. */
     void estrito(boolean sim) { estrito = sim; }
@@ -106,11 +116,11 @@ final class Ouvido {
     private void entregar(String t) {
         if (quieto()) return;                                                       // falou para outro aplicativo
         long agora = SystemClock.uptimeMillis(); if (t.equals(ultimo) && agora - ultimoEm < 1200) return; ultimo = t; ultimoEm = agora;      // o reconhecedor às vezes devolve a mesma frase duas vezes: um pedido só
-        boolean e = eco; if (Guarda.teste(c)) Log.i("Rasante", "ouvi: " + t); if (e && !confere() && o.repete(t)) return;            // sem voz cadastrada, só o texto diz que é a nossa própria fala, ouvida de volta
+        boolean e = eco; if (Guarda.teste(c)) Log.i("Rasante", "ouvi: " + t); boolean m = e && midia, chamou = CHAMOU.matcher(t).matches(); if (e && !confere() && (o.repete(t) || m && !chamou)) return;      // com vídeo tocando e sem voz cadastrada, só vale quem chama pelo nome
         if (!confere()) { if (e) o.interrompeu(); entregues++; o.frase(t); return; }
         int k = caso; boolean curta = t.length() < 12; short[] q = julgado == k ? null : java.util.Arrays.copyOf(fala, nFala);
         boolean[] foi = {false}; h.postDelayed(() -> { if (!foi[0] && ligado && !e && !estrito) { foi[0] = true; falhasVoz++; entregues++; o.frase(t); } }, 3000);      // a conferência da voz não respondeu: melhor obedecer do que emudecer
-        juiz.execute(() -> { int r; try { r = julgado == k ? vale : q == null || q.length == 0 ? Voz.ELA : julgar(q, q.length); } catch (Throwable x) { Log.w("Rasante", "voz", x); falhasVoz++; r = e || estrito ? Voz.OUTRA : Voz.ELA; } int r1 = r; h.post(() -> { int r0 = r1; if (!ligado || foi[0]) return; foi[0] = true; if (r0 == Voz.OUTRA) outras++; else entregues++; if (r0 != Voz.OUTRA) { if (e) o.interrompeu(); o.frase(t); } else if (e) { if (CHEGA.matcher(t).matches()) o.interrompeu(); } else o.outraVoz(curta); }); });
+        juiz.execute(() -> { int r; try { r = julgado == k ? vale : q == null || q.length == 0 ? Voz.ELA : julgar(q, q.length); } catch (Throwable x) { Log.w("Rasante", "voz", x); falhasVoz++; r = e || estrito ? Voz.OUTRA : Voz.ELA; } if (r == Voz.OUTRA && m && chamou && voz.nota >= .18f) r = Voz.ELA;      /* chamou pelo nome por cima do vídeo: a mistura derruba a nota dela, e a de quem está no vídeo fica abaixo disso */ int r1 = r; h.post(() -> { int r0 = r1; if (!ligado || foi[0]) return; foi[0] = true; if (r0 == Voz.OUTRA) outras++; else entregues++; if (r0 != Voz.OUTRA) { if (e) o.interrompeu(); o.frase(t); } else if (e) { if (CHEGA.matcher(t).matches()) o.interrompeu(); } else o.outraVoz(curta); }); });
     }
 
     private void abrir() {                                                       // na linha principal
@@ -147,6 +157,7 @@ final class Ouvido {
                 if (n <= 0) { h.post(() -> o.erro("o microfone parou", true)); return; }
                 double s = 0, g = 0; for (int i = 0; i < n; i++) { s += (double) q[i] * q[i]; graves += .08 * (q[i] - graves); g += graves * graves; } double v = Math.sqrt(s / n); g = Math.sqrt(g / n);
                 if (m != null && ++olhou % 15 == 0) outroGravando();      // a cada 0,3 s
+                if (m != null && ++olhouMidia % 10 == 0) ouvirMidia();
                 boolean mudo = calado || quieto(); if (mudo) v = 0;
                 if (!mudo) chao.ouvir(v); boolean alto = (mudo ? v : chao.agora()) > Math.max(chao.limite(), dela ? nivel * (agitado() ? .38 : .16) : 0);
                 if (marcaNivel) { marcaNivel = false; nivel = altura(Math.max(0, nFala - JANELA)); } if (acaba) { acaba = false; if (falando) { vazio = 999; alto = false; } }
@@ -154,9 +165,9 @@ final class Ouvido {
                 cheio = alto ? cheio + 1 : Math.max(0, cheio - 1); vazio = alto ? 0 : vazio >= 999 ? 999 : vazio + 1;
                 volta[iVolta = (iVolta + 1) % volta.length] = q.clone();
                 if (!falando && cheio >= 4 && boca == null && !fechando) { caso++; alheia = eco = dela = acaba = marcaNivel = false; nFala = vozes = fora = 0; nivel = 0; prefixo = null; for (int k = 0; k < volta.length - 1; k++) guardar(volta[(iVolta + 1 + k) % volta.length]); }      // frase nova: com o comecinho, que veio antes de a gente saber que era fala
-                if ((falando || cheio >= 4) && !eco && !dela && o.ecoa()) eco = true;
+                if ((falando || cheio >= 4) && !eco && !dela && (o.ecoa() || midia)) eco = true;
                 if (falando || cheio >= 4) { guardar(q); if (alto && ++vozes % 25 == 0 && vozes >= (eco ? 25 : 50)) conferir(false); }
-                if (corta > 0) { int fica = corta; corta = 0; if (falando) cortar(fica); } else if (falando && eco && !o.ecoa()) cortar(HZ / 3);      // ele acabou de falar, e ela já respondeu em cima: o «sim» dela não se perde dentro da fala dele      // já dá para saber, com um segundo e meio de voz: de outra pessoa, nem a legenda aparece
+                if (corta > 0) { int fica = corta; corta = 0; if (falando) cortar(fica); } else if (falando && eco && !o.ecoa() && !midia) cortar(HZ / 3);      // ele acabou de falar, e ela já respondeu em cima: o «sim» dela não se perde dentro da fala dele      // já dá para saber, com um segundo e meio de voz: de outra pessoa, nem a legenda aparece
                 if (!falando && cheio >= 4) { falando = true; h.post(() -> { o.falando(true); if (boca == null && !fechando) abrir(); }); }
                 else if (falando && vazio * .02f > CALA) { falando = false; cheio = vazio = 0; conferir(true); h.post(() -> o.falando(false)); h.postDelayed(this::fechar, 30); }
                 float fv = (float) Math.min(1, v / 6500), fg = (float) Math.min(1, g / 5000), fa = (float) Math.min(1, Math.max(0, v - g) / 5000); h.post(() -> o.volume(fv, fg, fa));

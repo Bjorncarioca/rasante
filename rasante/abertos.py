@@ -43,7 +43,7 @@ def alvo_do_atalho(dados):
             if marcas & bit:
                 n = struct.unpack_from("<H", dados, i)[0]; i += 2
                 larg = 2 if marcas & 128 else 1; textos[bit] = dados[i:i + n * larg].decode("utf-16-le" if larg == 2 else "mbcs", "ignore"); i += n * larg
-        return (alvo, textos.get(32, "")) if alvo else None
+        alvo = alvo or (textos.get(8, "") if textos.get(8, "").lower().endswith(".exe") else ""); return (alvo, textos.get(32, "")) if alvo else None
     except (struct.error, ValueError, IndexError):
         return None
 

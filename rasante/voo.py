@@ -20,6 +20,7 @@ def inofensivo(texto):
 PERGUNTA = re.compile(r"\?|^(?:e )?(?:qual|quais|quant[oa]s?|quando|quem|onde|cade|por ?que|o que|como|sera|tem|ha|existe|me (?:diz|fala|conta))\b")
 REFAZ = set("pageup pagedown home end esc f5 f11 ctrl+t ctrl+tab ctrl+shift+tab ctrl+home ctrl+end alt+left alt+right win+d win+up voltar inicio recentes notificacoes ajustesrapidos".split())      # teclas que ele pode repetir sozinho num caminho aprendido: nenhuma envia, apaga nem confirma
 SENHA = re.compile(r"\b(?:senha|password|passcode|passphrase|pin|token|codigo de acesso|codigo de seguranca|cvv)\b")      # o pedido fala de senha
+PRECISA = re.compile(r"\b(?:para quem|pra quem|qual (?:o )?(?:valor|numero|contato|destinatario|conta|data|horario|endereco|nome|assunto)|quanto|que valor|envi\w*|mand[aeo]\w*|pag[aoue]\w*|compr\w+|transfer\w+|pix|apag\w+|exclu\w+|delet\w+|public\w+|post[ae]\w*|cancel\w+|assin\w+|senha|codigo|captcha|biometria|login|entrar na conta)\b")
 DESISTE = re.compile(r"\b(?:nao (?:achei|encontrei|localizei|vi|vejo|ha|tem|existe|aparece|consta|esta)|nenhum\w*|quer que eu|devo|posso (?:procurar|olhar|abrir|continuar|ver|seguir|buscar))\b")
 
 
@@ -74,7 +75,7 @@ class Voo:
 
     def __init__(self, tela, cerebro, falas, avisar=lambda *a: None, parar=lambda: False, cancelar=None, reflexo=None, abrir=None, falando=None, respiro=None, clique_em=lambda fala: None, site=lambda url, fala: None, habitos=None, quer_ler=lambda fala: False, quer_achar=lambda fala: False):
         self.tela, self.cerebro, self.falas, self.avisar, self.parar, self.cancelar = tela, cerebro, falas, avisar, parar, cancelar or threading.Event()
-        self.perguntou, self.pergunta, self.memoria, self._viu, self.mexidas, self.rastro, self.girou, self.cobrou = 0.0, "", Memoria(), None, 0, [], False, False; self.livres, self.livre, self.tipo = set(), False, None      # `livres`: os sites que ela já deixou neste pedido; `livre`: «não precisa perguntar mais», vale para tudo até fechar, menos pagar o que ela não pediu
+        self.rodeou = False; self.perguntou, self.pergunta, self.memoria, self._viu, self.mexidas, self.rastro, self.girou, self.cobrou = 0.0, "", Memoria(), None, 0, [], False, False; self.livres, self.livre, self.tipo = set(), False, None      # `livres`: os sites que ela já deixou neste pedido; `livre`: «não precisa perguntar mais», vale para tudo até fechar, menos pagar o que ela não pediu
         self.pedido, self.confirmar, self.relido, self.ultimo = "", None, False, ""
         self.reflexo, self.abrir, self.t_fala = reflexo, abrir, None      # `reflexo(fala, navegador)`: o que dá para fazer sem IA; `abrir(o que, fala)`: None = abriu, texto = por que não
         self.respiro, self.visto, self.clique_em = respiro, None, clique_em                         # `respiro()`: (quando, texto) se ela acabou de fazer uma pausa curtinha
@@ -126,7 +127,7 @@ class Voo:
 
     def _esquecer(self, fim="não terminei"):
         """O pedido acabou (feito, largado ou perdido): nada dele vale para o próximo, nem o que ela tinha topado. Só a memória dele fica."""
-        self.memoria.fechar(self.pedido, fim); self.livres, self.mexidas, self.rastro, self.girou, self.cobrou = set(), 0, [], False, False
+        self.memoria.fechar(self.pedido, fim); self.rodeou = False; self.livres, self.mexidas, self.rastro, self.girou, self.cobrou = set(), 0, [], False, False
         self.pedido, self.confirmar, self.acordo, self.aberta, self.feito, self.ativo, self.antes, self.de_outro = "", None, "", "", "", False, "", False; self.rascunhado = self.missao = self.tabela = None; self.duvidou = self.escreveu = False; getattr(self.tela, "esquecer_numeros", lambda: None)(); self._pagina, self._mandei, self.teimou, self._lista_mandada = ("", ""), None, False, None
 
     def _cumprido(self, diz=""):
@@ -927,6 +928,8 @@ class Voo:
                     self.cobrou = True; feitos.append(f"você ia dizer que acabou, mas as suas notas dizem: «{self.memoria.notas[:300]}». Faça o que falta; se não dá, atualize as notas e diga o que ficou"); break
                 if q in ("pronto", "perguntar") and self._cedo(a.get("diz", "")):
                     self.teimou = True; feitos.append(f"você ia dizer «{travas.nome(a['diz'], 80)}», mas ela pediu para PROCURAR: olhe antes nas próximas páginas, nas abas e menus, na busca do site e nos filtros. Já passou por todos? Então diga onde olhou"); break
+                if q == "perguntar" and self._rodeio(a.get("diz", "")):
+                    self.rodeou = True; feitos.append(f"você ia perguntar «{travas.nome(a['diz'], 80)}». Não pergunte: escolha o mais provável pelo que está na tela e FAÇA agora; se não for, ela corrige. Só pergunte de novo se depois de tentar não houver mesmo como seguir"); break
                 if q == "pronto" and not self.duvidou and (n := self._inventou(a.get("diz", ""))):
                     self.duvidou = True; feitos.append(f"você ia dizer «{travas.nome(a['diz'], 80)}», mas «{', '.join(n)}» não apareceu em nenhuma tela: confira, ou diga sem isso"); break
                 if q == "pronto" and feitos:
@@ -973,6 +976,12 @@ class Voo:
     def _cedo(self, diz):
         """Ela pediu para procurar, e ele quer parar depois de uma ou duas olhadas? Uma vez por pedido, manda continuar."""
         return not self.teimou and self.passos <= 3 and self.quer_achar(self.pedido) and bool(DESISTE.search(travas.liso(diz)))
+
+    sem_rodeio = False                                        # o motor liga
+
+    def _rodeio(self, diz):
+        """A IA quer perguntar algo que ela mesma resolve olhando ou tentando? Uma vez por pedido, manda fazer (18/12/2026: 15 perguntas em cinco minutos de uso, quase todas assim). Dinheiro, destinatário, valor, senha e o que não tem volta ela pode perguntar."""
+        return self.sem_rodeio and not self.rodeou and not self.professor and not self.rascunho and not PRECISA.search(travas.liso(diz)) and not travas.conferir_clique(diz, "")
 
     def _ia_caiu(self, e):
         self.avisar("ia_caiu", str(e)); self._esquecer()

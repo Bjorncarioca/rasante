@@ -27,7 +27,7 @@ TECLAS = [(r"(?:abre|abrir|abra)? ?(?:uma )?(?:nova aba|aba nova|outra aba)", "C
           (r"(?:atualiza|recarrega|recarregue)(?: a)?(?: pagina)?", "F5", True), (r"(?:volta|voltar|volte)(?: (?:a|para a|pra) pagina(?: anterior)?)?", "Alt+Left", True), (r"(?:avanca|avancar) (?:a )?pagina", "Alt+Right", True), (r"(?:aumenta|aumentar)(?: o)? zoom", "Ctrl+=", True), (r"(?:diminui|diminuir)(?: o)? zoom", "Ctrl+-", True),
           (r"(?:rola|rolar|desce|descer|role)(?: a pagina| a tela)?(?: (?:para|pra) baixo| um pouco)*", "PageDown", False), (r"(?:rola|rolar|sobe|subir|role)(?: a pagina| a tela)?(?: (?:para|pra) cima| um pouco)*", "PageUp", False), (r"(?:vai|volta|sobe) (?:para o |pro |ao )?(?:topo|comeco|inicio)(?: da pagina)?", "Ctrl+Home", False),
           (r"(?:vai|desce) (?:para o |pro |ate o )?(?:fim|final|rodape)(?: da pagina)?", "Ctrl+End", False), (r"maximiza(?:r)?(?: a janela)?", "Win+Up", False), (r"(?:mostra|vai para) (?:a )?area de trabalho", "Win+D", False), (r"desfaz(?:er)?(?: isso)?", "Ctrl+Z", False), (r"(?:coloca em |poe em )?tela cheia", "F11", False)]
-PEDE = r"(?:por favor |rasante |agora |entao |ai |depois |e )*"
+PEDE = r"(?:por favor |rasante |agora |entao |ai |depois |e |(?:eu )?(?:quero|queria|preciso)(?: so)? que (?:voce|vc|tu) |(?:voce )?(?:pode|consegue) |da pra (?:voce )?)*"
 ABRIR = re.compile(PEDE + r"(?:abre|abra|abrir|acessa|acesse|acessar|entra|entre|entrar|vai|vamos|volta|volte|voltar|traz|traga|trazer|me leva|inicia|abre ai)(?: (?:no|na|nos|nas|em|pelo|pela|o|a|os|as|para o|para a|para|pro|pra|la no|la na|ai o|ai a|um|uma|meu|minha|outro|outra|mais um|mais uma|site do|site da|programa|aba do|aba da))* (.+)")
 PARA_FRENTE = re.compile(r" (?:(?:de volta )?(?:para|pra) (?:a )?frente|de volta)$")      # «traz o Opera para a frente»
 JA_ABERTO = re.compile(r" (?:que |q )?(?:ja |ainda )?(?:esta|ta|tava|estava|ficou|deixei)(?: (?:ja|ai))? abert[oa](?: ai)?$")      # «abre o YouTube que já está aberto» (17/12/2026): é o que ele já faz
@@ -190,7 +190,8 @@ class Programas:
     def atalho(self, o_que):
         """(programa, argumentos) para onde o atalho aponta, ou None."""
         try:
-            return alvo_do_atalho(Path(o_que).read_bytes()) if str(o_que).endswith(".lnk") else None
+            a = alvo_do_atalho(Path(o_que).read_bytes()) if str(o_que).endswith(".lnk") else None
+            return (os.path.normpath(os.path.join(os.path.dirname(o_que), a[0])), a[1]) if a and not os.path.isabs(a[0]) else a      # alguns atalhos (o da Antigravity IDE) só dizem o caminho a partir da pasta deles
         except OSError:
             return None
 
@@ -266,6 +267,8 @@ def um(parte, programas, contexto="", navegador=False, visivel=lambda dito: None
         if alvo in SITES:
             return {"abrir": SITES[alvo], "nome": alvo}, MESMO.get(alvo, alvo)
         if re.match(r"(?:abre|abra|abrir|inicia|volta|volte|voltar|traz|traga|trazer|vai|vamos)\b", re.sub("^" + PEDE, "", f)) and (p := programas.achar(alvo)):
+            return {"abrir": p[1], "nome": p[0]}, ""
+        if re.match(r"(?:entra|entre|entrar|acessa|acesse|acessar)\b", re.sub("^" + PEDE, "", f)) and (p := programas.achar(alvo)) and not visivel(alvo):      # «entra no meu Opera» (18/12/2026): sem nada com esse nome na tela, é o programa
             return {"abrir": p[1], "nome": p[0]}, ""
     if m := TECLA.fullmatch(f):
         return {"tecla": {"espaco": "Space"}.get(m.group(1), m.group(1).title()), "nome": m.group(1)}, contexto

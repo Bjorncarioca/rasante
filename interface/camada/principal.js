@@ -4,7 +4,7 @@ const { spawn } = require('child_process');
 const crypto = require('crypto'), fs = require('fs'), net = require('net'), path = require('path'), agenda = require('./agenda.js'), mac = require('./mac.js'), { MAC } = mac;
 
 const RAIZ = path.resolve(__dirname, '..', '..'), PROVA = process.env.RASANTE_PROVA || '';      // prova: 'camada' (sem motor), 'visivel' (sem motor e a foto enxerga a camada)
-const PADRAO = { atalho: 'Control+Shift+Space', atalho_ver: {}, atalho_provado: '', modelo: 'claude-sonnet-5-5', velocidade: 1, veu: 1, legenda: true, instrucoes: '', sites: '', rotinas: '', microfone: '', dormir_min: 30, pronto: true, gravar: false, chamar: false, so_eu: true, diario: false, passeio: 0, aprender: false, fora: {}, agenda: {}, provedor: 'claude', modelos: {}, esforcos: {}, rapidos: {}, provedores: {}, reservas: [], provados: {}, trocar: true, abertura: true, falar: false, acessivel: false, voz_dele: '', voz_rapidez: 1, chegada: {}, sem_mouse: true, notas: '', privado: false };      // microfone aberto, diário e aprender com o uso, só se a pessoa ligar. `fora`: o que ele aprendeu e ela tirou; `agenda`: a rotina → quando se faz sozinha
+const PADRAO = { atalho: 'Control+Shift+Space', atalho_ver: {}, atalho_provado: '', modelo: 'claude-sonnet-5-5', velocidade: 1, veu: 1, legenda: true, instrucoes: '', sites: '', rotinas: '', microfone: '', dormir_min: 30, pronto: true, gravar: false, chamar: false, so_eu: true, diario: false, passeio: 0, aprender: false, fora: {}, agenda: {}, provedor: 'claude', modelos: {}, esforcos: {}, rapidos: {}, provedores: {}, reservas: [], provados: {}, trocar: true, abertura: true, falar: false, acessivel: false, voz_dele: '', voz_rapidez: 1, chegada: {}, sem_mouse: true, notas: '', privado: false, autonomia: false, falar_tudo: false };      // microfone aberto, diário e aprender com o uso, só se a pessoa ligar. `fora`: o que ele aprendeu e ela tirou; `agenda`: a rotina → quando se faz sozinha
 let cfg, win, tray, servidor, motor, linha, aberto = false, area = null, solido = false, digitando = false, wcfg, wche;
 
 const arquivo = () => path.join(app.getPath('userData'), 'config.json');
@@ -29,7 +29,7 @@ function criarCamada() {
 }
 const esconder = (sim) => win.setContentProtection(sim && PROVA !== 'visivel');      // a pessoa vê; a foto que a IA recebe e os gravadores de tela, não. No modo de gravação a camada aparece no vídeo, e o motor fotografa pela lente (`lente.py`), que a deixa de fora
 const PASTA = () => app.getPath('userData');
-const paraMotor = () => { if (win && !win.isDestroyed()) mandar({ tipo: 'config', ...cfg, obras: OBRAS(), fluxos: sozinho ? sozinho.frases() : [], chaves: lerChaves(), pasta: PASTA(), janela_pid: process.pid, janela: Number(win.getNativeWindowHandle().readBigUInt64LE()) }); };
+const paraMotor = () => { if (win && !win.isDestroyed()) mandar({ tipo: 'config', ...cfg, mic_limpo: !PROVA, obras: OBRAS(), fluxos: sozinho ? sozinho.frases() : [], chaves: lerChaves(), pasta: PASTA(), janela_pid: process.pid, janela: Number(win.getNativeWindowHandle().readBigUInt64LE()) }); };
 function gravarTela(sim) {                                     // quem vai fotografar sabe antes de a camada aparecer, e só esquece depois de ela sumir
   gravar({ ...cfg, gravar: sim }); menu(); mostrar({ tipo: 'config', gravar: sim });
   if (sim) { paraMotor(); setTimeout(() => esconder(!cfg.gravar), 200); } else { esconder(true); setTimeout(paraMotor, 200); }
@@ -86,6 +86,21 @@ function ligarMotor() {
   motor.on('error', () => { motor = null; mostrar({ tipo: 'responder', texto: 'Não achei o motor do Rasante nesta máquina.' }); });
   motor.on('exit', (c) => { motor = null; if (c) fs.writeFile(path.join(app.getPath('userData'), 'motor-erro.txt'), erro, () => {}); });
 }
+// ── o microfone sem eco: uma janela que nunca aparece abre o microfone e tira dele o que sai da caixa de som (mic.js). Só fica ligada enquanto o motor pede
+let wmic = null, micPronto = false, micQuer = null, micFim = null;
+function microfone(m) {
+  clearTimeout(micFim); micFim = null;
+  if (!m.ligar) { micFim = setTimeout(() => { micQuer = null; if (vivo(wmic)) wmic.webContents.send('mic', { ligar: false }); }, 2500); return; }      // do «Rasante, ativar» para o uso são dois pedidos seguidos: não desliga e liga no meio
+  micQuer = { ligar: true, qual: String(m.qual || ''), tudo: process.platform === 'win32' && !process.env.RASANTE_MIC_SO_A_AVE };
+  if (vivo(wmic)) { if (micPronto) wmic.webContents.send('mic', micQuer); return; }
+  micPronto = false; wmic = new BrowserWindow({ show: false, width: 200, height: 120, skipTaskbar: true, webPreferences: { preload: path.join(__dirname, 'ponte-mic.js'), contextIsolation: true, sandbox: true, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' } });
+  wmic.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); wmic.webContents.on('will-navigate', (e) => e.preventDefault()); wmic.webContents.on('render-process-gone', () => { if (vivo(wmic)) wmic.destroy(); }); wmic.on('closed', () => { wmic = null; micPronto = false; });
+  wmic.loadFile(path.join(__dirname, 'mic.html'));
+}
+const daJanelaDoMic = (e) => vivo(wmic) && e.sender === wmic.webContents;
+ipcMain.on('mic-pronto', (e) => { if (daJanelaDoMic(e)) { micPronto = true; if (micQuer) wmic.webContents.send('mic', micQuer); } });
+ipcMain.on('mic-som', (e, b) => { if (daJanelaDoMic(e) && micQuer && b?.byteLength === 640) mandar({ tipo: 'som', b: Buffer.from(b).toString('base64') }); });
+ipcMain.on('mic-conta', (e, t) => { if (daJanelaDoMic(e)) mandar({ tipo: 'som', modo: String(t).slice(0, 60) }); });
 let voando = 0, volta = null;                                 // enquanto o cursor é do Rasante, a camada não pega clique nenhum: senão ele acertaria o próprio botão de parar
 function soltar(ms) {
   voando = Math.max(voando, Date.now() + ms); if (solido) { solido = false; win.setIgnoreMouseEvents(true, { forward: true }); }
@@ -96,6 +111,7 @@ function receber(m) {
   if (m.tipo === 'estado' && m.estado === 'pausado') { voando = 0; clearTimeout(volta); mostrar({ tipo: 'mouse' }); }      // ela pegou o mouse: os botões da camada são dela na hora
   if (m.tipo === 'esconder') { sumirDaFoto(m.de_vez); return; }
   if (m.tipo === 'escolheu') { const { provedor, modelo, modelos, esforcos, rapidos, reservas } = m.cfg || {}; aplicar({ provedor, modelo, modelos, esforcos, rapidos, reservas }); if (wcfg && !wcfg.isDestroyed()) wcfg.webContents.send('msg', { tipo: 'escolheu' }); return; }      // trocou de IA falando: só estes ajustes, e mais nenhum
+  if (m.tipo === 'mic') { if (!PROVA) microfone(m); return; }
   if (m.tipo === 'falar') { const w = m.onde === 'painel' && [wche, wcfg].find(vivo); if (w) w.webContents.send('msg', m); else if (m.onde === 'painel') mandar({ tipo: 'tocou', id: m.id }); else mostrar(m); return; }
   if (m.tipo === 'calar') { aosPaineis(m); mostrar(m); return; }
   if (m.tipo === 'criar' && m.estado === 'pronta') { ultimaObra = m.arquivo || ''; if (wcfg && !wcfg.isDestroyed()) wcfg.webContents.send('msg', { tipo: 'criou' }); if (win && !win.isDestroyed() && !win.isVisible()) abrir(); }      // o vídeo fica pronto depois: a camada aparece para mostrar

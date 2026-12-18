@@ -85,13 +85,30 @@ class Corte:
         x = self.buf[-amostras:]; x = x[:len(x) // 320 * 320].reshape(-1, 320); return 20 * np.log10(max(float(np.percentile(np.sqrt(np.mean(x * x, 1)), 80)), 1e-6)) if len(x) else -60.0
 
 
+class Sobressai:
+    """Com a ave falando, o cancelador de eco come a palavra de uma sílaba («para», «pode»): o detector de gente não a reconhece, mas ela sobressai no volume. Seis pedaços altos em dez (0,12 s) e a ave se cala: calar à toa por causa de uma tosse custa nada, falar por cima dela custa a paciência (18/12/2026).
+    Aprende sozinho o quanto do som da ave ainda vaza nesta sala. Puro: recebe o volume (dB) e o chão de agora, devolve se há alguém por cima."""
+    ALTOS, JANELA = 6, 10                                      # medido em três gravações no notebook: 16 de 17 falas dela cortam, inclusive «para», «pode» e «sim»; um corte à toa em 55 s da ave falando sozinha
+
+    def __init__(self):
+        self.resto, self.ult = None, []
+
+    def __call__(self, db, chao):
+        self.resto = chao + 5 if self.resto is None else self.resto; alto = db > max(chao + 13, self.resto + 9)
+        self.resto += (min(db, self.resto + 12) - self.resto) * (.01 if alto else .05); self.ult = [*self.ult, alto][-self.JANELA:]; return sum(self.ult) >= self.ALTOS
+
+    def calou(self):
+        self.ult = []
+
+
 class Ouvido:
     """`fonte` = `microfone.Microfone` ou `microfone.Arquivo`. `falas()` = frases fechadas [(texto, True)]; `parcial()` = o que ela disse até agora na frase aberta."""
 
-    def __init__(self, fonte, ao_medir=None, ao_ouvir=None, pausa_ms=PAUSA_MS, ao_respirar=lambda: None, ao_comecar=lambda: None, conhecidos=lambda texto: (), vale=lambda texto: True, gente=lambda: None, outra=None, calado=lambda: False, ao_barrar=lambda porque: None, decisivo=lambda: False, nota=None, recorte=lambda pcm: pcm, por_cima=None):
+    def __init__(self, fonte, ao_medir=None, ao_ouvir=None, pausa_ms=PAUSA_MS, ao_respirar=lambda: None, ao_comecar=lambda: None, conhecidos=lambda texto: (), vale=lambda texto: True, gente=lambda: None, outra=None, calado=lambda: False, ao_barrar=lambda porque: None, decisivo=lambda: False, nota=None, recorte=lambda pcm: pcm, por_cima=None, dele=lambda: False, calar=lambda: None, certo=lambda t: t, eco=lambda t: False):
         Fala.carregar()
         self.novo_corte = lambda: Corte(pausa_ms, gente()); self.outra, self.calado, self.ao_barrar, self.mudo, self.decisivo = outra, calado, ao_barrar, False, decisivo; self.por_cima = por_cima      # `decisivo()`: há uma pergunta esperando o sim dela. `outra(pcm, estrito)`: é a voz de outra pessoa? `calado()`: ele está ditando no Transcript
         self.nota, self.dela, self.alheia, self.fora, self.ate, self.manda, self.outros, self.melhor, self.ela = nota, 0, 0, 0, 0, "", -99.0, 0.0, -99.0      # `nota(pcm)`: o quanto a voz é a dela. Frase que se sabe dela, frase que começou com outra pessoa, vezes seguidas em que não era mais ela, até que amostra era, o que a linha do microfone tem de fazer, quando se ouviu outra pessoa
+        self.dele, self.calar, self.certo, self.eco, self.cortou, self.por_cima_de = dele, calar, certo, eco, False, -1; self.sobressai = Sobressai()      # `dele()`: a ave está falando e o microfone vem sem eco; `calar()`: cala a ave na hora; `certo(texto)`: as palavras no lugar (`vocabulario.py`); `eco(texto)`: é o que a própria ave acabou de dizer?
         self.recorte, self.mistura = recorte, 0                 # `recorte(pcm)`: só o pedaço em que é ela; a frase dela que saiu do meio da conversa
         self.provas, self.frase, self.suspeitas = queue.Queue(), 0, {}      # quem fala é conferido por trás, enquanto ela fala: no fim da frase a resposta já está pronta
         self.fonte, self.corte, self.medidor, self.ao_medir, self.ao_ouvir = fonte, self.novo_corte(), Medidor(), ao_medir, ao_ouvir or (lambda texto, fim: None)
@@ -101,6 +118,9 @@ class Ouvido:
         self.morto = False
         self.ao_respirar, self.ao_comecar, self.custo = ao_respirar, ao_comecar, 0.0
         self._respiro = None                                    # (nº, texto): o que ela disse até a respirada de agora; None com ela falando
+
+    # `por_cima_de`: a frase que ela começou com a ave falando. O cancelador de eco mexe na voz dela nesse pedaço, e a assinatura cai um pouco: ali só se recusa quem é claramente outro
+    CALA = 10                                                  # blocos de 20 ms com voz até a ave se calar
 
     def iniciar(self):
         self.fonte.iniciar()
@@ -134,9 +154,9 @@ class Ouvido:
                 if ate:
                     self._no_meio(frase, self.nota(pcm), ate)
                 else:
-                    s = self.outra(pcm, self.decisivo()); agora = time.perf_counter()
+                    s = self.outra(pcm, self.decisivo()) and not (frase == self.por_cima_de and self.nota and (self.nota(pcm) or 1) >= OUTRA); agora = time.perf_counter()
                     if not s and self.nota and len(pcm) < 1.6 * TAXA and len(aparar(pcm)) < .8 * TAXA:      # curta demais para saber: é de quem estava falando agora há pouco
-                        s = self.ela < self.outros and agora - self.outros < 8
+                        s = self.ela < self.outros and agora - self.outros < (20 if self.decisivo() else 8)
                     elif s:
                         self.outros = agora
                     elif len(pcm) > 1.6 * TAXA:
@@ -185,6 +205,13 @@ class Ouvido:
                 for m in self.medidor.medir(b):
                     self.ao_medir(m)
             r = self.corte.alimentar(b); agora = time.perf_counter(); m, self.manda = self.manda, ""
+            if self.dele():
+                if self.sobressai(20 * np.log10(max(float(np.sqrt(np.mean(b * b))), 1e-6)), self.corte.chao) and not self.cortou:
+                    self.cortou = True; self.por_cima_de = self.frase + (self.corte.n == 0); self.calar()
+            elif self.sobressai.ult:
+                self.sobressai.calou(); self.cortou = False
+            if self.corte.n >= self.CALA and not self.cortou and self.dele():      # a fala DELA vale mais que a dele, sempre: em 0,2 s a ave se cala, e o que ela está dizendo já está sendo ouvido desde a primeira sílaba
+                self.cortou, self.por_cima_de = True, self.frase; self.calar()
             if m and isinstance(r, str) and r not in ("nada", "comecou"):      # o que se descobriu de quem está falando
                 if m == "corta":                               # antes dela, era outra pessoa: a frase dela começa aqui
                     self.corte.ficar(CURTA if self.melhor < .5 else JANELA + TAXA // 5); self.frase += 1; vistas = 1; voltas = 2; self.pedidos.put(("nada", None, agora))
@@ -204,7 +231,7 @@ class Ouvido:
             if r == "comecou" or self.corte.mudo == 0:
                 self._respiro = None
             if r == "comecou":
-                self.frase += 1; vistas = voltas = 0; self.suspeitas = {k: v for k, v in self.suspeitas.items() if k > self.frase - 4}; self.ao_comecar()
+                self.cortou = False; self.frase += 1; vistas = voltas = 0; self.suspeitas = {k: v for k, v in self.suspeitas.items() if k > self.frase - 4}; self.ao_comecar()
             if self.nota and self.corte.n >= 50 and len(self.corte.buf) // 8000 > voltas and self.provas.empty():
                 voltas = len(self.corte.buf) // 8000; self.provas.put((self.frase, self.corte.buf[-JANELA:], n * 320))
             if self.outra and (r == "pausa" or not vistas and self.corte.n >= 60) and (self.dela != self.frase or self.decisivo()):      # 1,2 s de voz já dizem quem é; na pausa, confere com a frase inteira
@@ -220,7 +247,7 @@ class Ouvido:
         dito, _, dica = texto.partition(" (pelo som"); parou = travas.parada(dito)
         if parou == "":
             return texto
-        porque = "língua" if not self.vale(dito) and not (dica and len(dito.split()) > 1) else "outra voz" if self.outra and self._estranha(frase, espera) else ""
+        porque = "língua" if not self.vale(dito) and not (dica and len(dito.split()) > 1) else "eco" if self.eco(dito) else "outra voz" if self.outra and self._estranha(frase, espera) else ""
         if porque and contar:
             self.ao_barrar(porque)
         return texto if not porque else "Para." if parou else ""
@@ -240,7 +267,7 @@ class Ouvido:
             except queue.Empty:
                 continue
             if q in ("parcial", "respiro"):
-                t0 = time.perf_counter(); texto, feito, certa = Fala.escrever(pcm), len(pcm), None; self._parcial, self.custo = texto, time.perf_counter() - t0
+                t0 = time.perf_counter(); texto, feito, certa = self.certo(Fala.escrever(pcm)), len(pcm), None; self._parcial, self.custo = texto, time.perf_counter() - t0
                 if q == "respiro" and texto:                   # pode ser o fim: já se resolve a frase torta, em vez de esperar a pausa acabar
                     certa = self._acertar(texto)
                     if self.corte.mudo >= 4 and self._serve(certa, self.frase):
@@ -254,7 +281,7 @@ class Ouvido:
                 if frase and frase[0] == self.mistura:
                     pcm, texto = self.recorte(pcm), ""
                 if not (texto and feito >= fala):
-                    texto, certa = Fala.escrever(pcm), None
+                    texto, certa = self.certo(Fala.escrever(pcm)), None
                 texto = certa or self._acertar(texto)
                 if texto := texto and self._serve(texto, *frase, espera=.25, contar=True):
                     self.tempos.append(time.perf_counter() - quando); self.calou = quando; self.prontas.put(texto); self.ao_ouvir(texto.split(" (pelo som")[0], True)

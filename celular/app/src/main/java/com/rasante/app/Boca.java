@@ -49,8 +49,17 @@ final class Boca {
         t = t.replaceAll("https?://\\S+", "").replaceAll("(?m)^\\s*[-•*]\\s*", "").replaceAll("[«»*_#`]", "").replaceAll("[\\x{1F000}-\\x{1FAFF}\\x{2600}-\\x{27BF}]", "").replaceAll("([^.!?:;,])\\s*\\n+", "$1. ").replaceAll("\\s+", " ").trim();
         if (t.length() <= MAXIMO) return t; int i = Math.max(t.lastIndexOf(". ", MAXIMO), MAXIMO / 2); return t.substring(0, i + 1) + " O resto está na tela.";
     }
+    private static final java.util.regex.Pattern OFERECE = java.util.regex.Pattern.compile("(?iu)(?:quer que eu|posso ajudar|o que mais|mais alguma|algo mais|qual (?:é )?o próximo|deseja|se quiser|estou à disposição|é só (?:pedir|falar))");
+    /** O que se diz em voz alta: uma frase, e só; o resto está na tela (Castro, 18/12/2026: «sempre resumo coisa breve»). */
+    static String curta(String t) {
+        for (String f : lida(t).split("(?<=[.!?])\\s+")) {
+            f = f.trim(); if (f.isEmpty() || OFERECE.matcher(f).find()) continue; if (f.length() <= 100) return f;
+            int i = Math.max(f.lastIndexOf(", ", 100), f.lastIndexOf(": ", 100)); if (i < 35) i = f.lastIndexOf(' ', 100); return f.substring(0, Math.max(i, 35)).replaceAll("[ ,;:]+$", "") + ".";
+        }
+        return "";
+    }
     void falar(String texto) {
-        String x = lida(texto); if (x.isEmpty() || t == null) return; if (!pronta) { espera = texto; return; }
+        String x = Guarda.p(c).getBoolean("falar_tudo", false) ? lida(texto) : curta(texto); if (x.isEmpty() || t == null) return; if (!pronta) { espera = texto; return; }
         if (c.getSystemService(AudioManager.class).getRingerMode() != AudioManager.RINGER_MODE_NORMAL && !fone()) return;
         dito = palavras(x); falando = true; if (t.speak(x, TextToSpeech.QUEUE_FLUSH, new Bundle(), "r" + ++n) != TextToSpeech.SUCCESS) falando = false;
     }

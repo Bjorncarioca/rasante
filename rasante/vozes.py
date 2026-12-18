@@ -46,7 +46,7 @@ class Dono:
     _m, _p, _trava = None, None, threading.Lock()
     LIMITES = ((.8, .24), (1.2, .30), (2.0, .36))             # (a partir de quantos segundos, abaixo de que nota é outra pessoa)
     JANELA, ELA = int(1.6 * TAXA), .33                        # um segundo e meio de som já diz de quem é a voz, mesmo com conversa por trás (medido em 16/12/2026 com 15 pessoas: 96 em 100)
-    ESTRITO = .35, .20                                        # com uma pergunta esperando o «pode»: até a resposta curtinha se confere, e na dúvida não vale
+    ESTRITO = .6, .20                                         # com uma pergunta esperando o «pode»: a resposta de 0,6 s para cima se confere. Mais curta que isso não dá para saber de quem é (o «pode» dela tem 0,3 s, e era SEMPRE recusado: ela repetia cinco vezes, 18/12/2026): vale quem falou por último (`Ouvido._conhecer`)
 
     def __init__(self, arquivo=""):
         self.arquivo, self.perfil, self.mexeu, self.mic, self.mics = Path(arquivo) if arquivo else None, None, False, "", {}      # `mics`: nome do microfone → (quantas amostras, a soma delas)
@@ -115,7 +115,7 @@ class Dono:
             return False
         x = aparar(pcm); dura = len(x) / TAXA; limite = max((n for s, n in self.LIMITES if dura >= s), default=None)
         if estrito:
-            limite = limite or (self.ESTRITO[1] if dura >= self.ESTRITO[0] else 2)
+            limite = limite or (self.ESTRITO[1] if dura >= self.ESTRITO[0] else None)
         if limite is None:
             return False
         v = self.assinatura(x[:6 * TAXA]); n = self._parecida(v, estrito); self.ultima = round(n, 2)
