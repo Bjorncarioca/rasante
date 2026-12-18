@@ -119,12 +119,19 @@ Um aplicativo à parte (`celular/`), com a mesma ave. Ele ouve no próprio apare
 
 ## Instalar
 
-Windows 10 ou 11, Python 3.13, Node e uma IA: Claude Code ou Codex com a conta já conectada, uma IA local, ou uma chave sua.
+**Windows 10 ou 11 (64 bits):** abra o PowerShell e rode
 
-1. Modelos: `modelos/parakeet` (nemo-parakeet-tdt-0.6b-v3, int8, 650 MB, CC BY 4.0), `modelos/silero/silero.onnx` (Silero VAD 6.2, MIT) e `modelos/pessoa/pessoa.onnx` (3D-Speaker CAM++ zh_en advanced, Apache 2.0).
-2. `powershell -ExecutionPolicy Bypass -File instalar.ps1`
+```powershell
+irm https://raw.githubusercontent.com/Bjorncarioca/rasante/main/instalar.ps1 | iex
+```
 
-O instalador monta o ambiente do Python (só dele, com versões travadas em `requisitos.txt`), baixa o Electron, confere o modelo de voz e cria o `Rasante.exe` (o Electron com o nome e a ave do Rasante, `interface/batizar.py`), os atalhos na Área de Trabalho e no menu Iniciar e a abertura junto com o Windows. Para tirar: o mesmo comando com `-remover`.
+Ele vai para `%LOCALAPPDATA%\Rasante` com um Python e um Electron só dele (não instala nada no sistema), baixa os modelos de voz
+(uns 700 MB) da página de versões, confere cada download pela impressão digital (SHA-256), cria o `Rasante.exe` (o Electron com o
+nome e a ave, `interface/batizar.py`), os atalhos na Área de Trabalho e no menu Iniciar e a abertura junto com o Windows. Depois,
+no painel, em Inteligência, escolha a sua IA. Para tirar: `powershell -File $env:LOCALAPPDATA\Rasante\instalar.ps1 -remover` e
+apague a pasta. Modelos: nemo-parakeet-tdt-0.6b-v3 int8 (CC BY 4.0), Silero VAD 6.2 (MIT), 3D-Speaker CAM++ (Apache 2.0).
+
+**Mac:** `mac/COMO-INSTALAR.txt`.
 
 ## Provas
 
