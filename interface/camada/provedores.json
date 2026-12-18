@@ -1,0 +1,20 @@
+[
+  {"id": "claude", "nome": "Claude", "tipo": "claude", "onde": "assinatura", "programa": "claude", "entrar": "claude auth login", "site": "https://claude.com/claude-code", "diz": "Plano Pro ou Max, pelo Claude Code"},
+  {"id": "codex", "nome": "Codex", "tipo": "codex", "onde": "assinatura", "programa": "codex", "entrar": "codex login", "site": "https://github.com/openai/codex", "diz": "Plano do ChatGPT, pelo Codex"},
+  {"id": "opencode", "nome": "OpenCode", "tipo": "acp", "onde": "agente", "programa": "opencode", "args": ["acp"], "entrar": "opencode auth login", "site": "https://opencode.ai", "diz": "Os modelos que você ligou nele, inclusive grátis"},
+  {"id": "hermes", "nome": "Hermes Agent", "tipo": "http", "onde": "agente", "programa": "hermes", "entrar": "hermes login --provider nous", "site": "https://hermes-agent.nousresearch.com", "diz": "Sua conta do Nous Portal, pelo Hermes", "url": "http://127.0.0.1:8645/v1", "subir": ["proxy", "start", "--provider", "nous"]},
+  {"id": "gemini", "nome": "Gemini", "tipo": "acp", "onde": "assinatura", "programa": "antigravity", "args": ["acp", "--agent", "rasante", "--include-default-customizations=false"], "entrar": "antigravity login", "site": "https://antigravity.google", "diz": "Sua conta do Google, pelo Antigravity"},
+  {"id": "copilot", "nome": "GitHub Copilot", "tipo": "acp", "onde": "agente", "programa": "copilot", "args": ["--acp"], "entrar": "copilot", "site": "https://github.com/features/copilot/cli", "diz": "Plano do Copilot", "preparo": true},
+  {"id": "cursor", "nome": "Cursor", "tipo": "acp", "onde": "agente", "programa": "cursor-agent", "args": ["acp"], "entrar": "cursor-agent login", "site": "https://cursor.com/cli", "diz": "Plano do Cursor", "preparo": true},
+  {"id": "goose", "nome": "Goose", "tipo": "acp", "onde": "agente", "programa": "goose", "args": ["acp"], "entrar": "goose configure", "site": "https://block.github.io/goose", "diz": "Os modelos que você ligou nele", "preparo": true},
+  {"id": "kiro", "nome": "Kiro", "tipo": "acp", "onde": "agente", "programa": "kiro-cli", "args": ["acp"], "entrar": "kiro-cli login", "site": "https://kiro.dev", "diz": "Plano do Kiro", "preparo": true},
+  {"id": "grok", "nome": "Grok", "tipo": "acp", "onde": "agente", "programa": "grok", "args": ["agent", "stdio"], "entrar": "grok login", "site": "https://x.ai", "diz": "Plano do Grok", "preparo": true},
+  {"id": "openrouter", "nome": "OpenRouter", "tipo": "http", "onde": "chave", "url": "https://openrouter.ai/api/v1", "site": "https://openrouter.ai/keys", "diz": "Centenas de modelos, pagos por uso"},
+  {"id": "openai", "nome": "OpenAI", "tipo": "http", "onde": "chave", "url": "https://api.openai.com/v1", "site": "https://platform.openai.com/api-keys", "diz": "Pago por uso, com a sua chave"},
+  {"id": "google", "nome": "Google Gemini", "tipo": "http", "onde": "chave", "url": "https://generativelanguage.googleapis.com/v1beta/openai", "site": "https://aistudio.google.com/apikey", "diz": "Chave do AI Studio"},
+  {"id": "groq", "nome": "Groq", "tipo": "http", "onde": "chave", "url": "https://api.groq.com/openai/v1", "site": "https://console.groq.com/keys", "diz": "Muito rápido, com a sua chave"},
+  {"id": "mistral", "nome": "Mistral", "tipo": "http", "onde": "chave", "url": "https://api.mistral.ai/v1", "site": "https://console.mistral.ai/api-keys", "diz": "Com a sua chave"},
+  {"id": "ollama", "nome": "Ollama", "tipo": "http", "onde": "aqui", "url": "http://127.0.0.1:11434/v1", "programa": "ollama", "site": "https://ollama.com", "diz": "Grátis, roda neste computador"},
+  {"id": "lmstudio", "nome": "LM Studio", "tipo": "http", "onde": "aqui", "url": "http://127.0.0.1:1234/v1", "programa": "lms", "site": "https://lmstudio.ai", "diz": "Grátis, roda neste computador"},
+  {"id": "llamacpp", "nome": "llama.cpp", "tipo": "http", "onde": "aqui", "url": "http://127.0.0.1:8080/v1", "site": "https://github.com/ggml-org/llama.cpp", "diz": "Grátis, roda neste computador"}
+]

@@ -1,0 +1,20 @@
+// O Rasante instalado pelo comando, aberto como a pessoa abre: a ave recebe, volta de onde parou quando o aplicativo sai no meio (o Mac pede isso nas licenças), e a parte de quem pensa oferece entrar na conta.   node provas/instalado_mac.cjs <executável> <pasta das fotos> [pasta do aplicativo, sem instalar]
+const { _electron } = require(process.env.PLAYWRIGHT || 'playwright'), assert = require('assert'), fs = require('fs'), os = require('os'), path = require('path'), D = fs.mkdtempSync(path.join(os.tmpdir(), 'rasante-instalado-')), [, , EXE, FOTOS, APP] = process.argv, dorme = (ms) => new Promise((r) => setTimeout(r, ms));
+let a, p; const t = () => p.innerText('#titulo'), ops = async () => (await p.locator('.op').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ')), toca = (x) => p.click(`.op:has-text("${x}")`), foto = (n) => p.screenshot({ path: path.join(FOTOS, n + '.png') });
+const ate = async (r, s) => { for (let i = 0; i < s * 5; i++) { if (r.test(await t())) { console.log('  ok', await t()); return; } await dorme(200); } throw new Error('parou em: ' + await t()); };
+const abre = async () => {
+  a = await _electron.launch({ executablePath: EXE, args: [...(APP ? [APP] : []), '--user-data-dir=' + D] }); p = null;
+  if (APP) await a.evaluate(({ app, BrowserWindow }) => { const longe = (w) => { w.webContents.setAudioMuted(true); w.on('show', () => { if (w.isFocusable()) w.setBounds({ x: 200, y: -30000, width: 1280, height: 800 }); }); }; BrowserWindow.getAllWindows().forEach(longe); app.on('browser-window-created', (_, w) => longe(w)); });      // no computador de quem desenvolve, nada aparece na tela
+  for (let i = 0; i < 60 && !p; i++) { p = a.windows().find((w) => w.url().includes('chegada.html')); await dorme(250); } assert(p, 'a ave não veio');
+};
+(async () => {
+  await abre(); await ate(/Oi!/, 10); await toca('Só por escrito');
+  await ate(/licenças|conhecer a sua voz/, 6); const pede = /licenças/.test(await t());      // no Mac de prova as licenças já vêm liberadas, e ela pula a parte
+  if (pede) {
+    console.log('    ', (await ops()).join(' | ')); await foto('inst-licencas'); await a.close(); await abre(); await ate(/licenças/, 10); assert(/parou|paramos/.test(await p.innerText('#aviso')), 'não disse que continua'); console.log('  ok reaberto, continua nas licenças'); await foto('inst-volta'); await toca('Continuar sem liberar');
+  }
+  await ate(/conhecer a sua voz/, 6); await toca('Agora não'); await ate(/pelo nome/, 6); await a.close(); await abre(); await ate(/pelo nome/, 10); console.log('  ok reaberto, continua de onde estava'); await p.click('#voltar'); await ate(/Oi!/, 4); await a.close(); await abre(); await ate(/Oi!/, 10); await toca('Só por escrito'); if (pede) { await ate(/licenças/, 6); await toca('Continuar sem liberar'); } await ate(/conhecer a sua voz/, 6); await toca('Agora não'); await ate(/pelo nome/, 6); await toca('Não, só pelo teclado');
+  await ate(/Quem vai pensar|Ainda não achei/, 6); for (let i = 0; i < 150 && !await p.locator('.op').count(); i++) await dorme(250); const l = await ops(); console.log('    ', await t(), '|', l.join(' | ')); await foto('inst-ia'); if (!APP) assert(l.some((x) => /Entrar no Claude/.test(x)), 'não ofereceu entrar no Claude'); await toca('Decidir depois');
+  await ate(/minha voz/, 8); for (let i = 0; i < 60 && !await p.locator('.op').count(); i++) await dorme(250); console.log('    ', (await p.locator('.op b').allInnerTexts()).join(', ')); await p.keyboard.press('Escape'); await dorme(2500); assert(!a.windows().some((w) => w.url().includes('chegada.html')), 'a ave não foi embora'); await a.close();
+  a = await _electron.launch({ executablePath: EXE, args: [...(APP ? [APP] : []), '--user-data-dir=' + D] }); await dorme(5000); assert(!a.windows().some((w) => w.url().includes('chegada.html')), 'voltou sem ser chamada'); console.log('  ok fechada por querer, não volta sozinha'); await a.close(); console.log('instalado: tudo certo'); process.exit(0);
+})().catch((e) => { console.error('FALHOU', e.message); process.exit(1); });

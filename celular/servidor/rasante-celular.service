@@ -1,0 +1,42 @@
+# O motor do Rasante para celular. Só escuta nesta máquina; quem recebe da internet é o nginx (admin.galdur.com.br/rasante/ws).
+[Unit]
+Description=Rasante no celular (motor)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=rasante
+Group=rasante
+WorkingDirectory=/opt/rasante/atual
+# a assinatura do Claude, lida pelo systemd antes de largar o root
+EnvironmentFile=/root/.claude-oauth.env
+EnvironmentFile=-/etc/rasante/gestao.env
+Environment=HOME=/var/lib/rasante CLAUDE_CONFIG_DIR=/var/lib/rasante/.claude PYTHONUNBUFFERED=1 TZ=America/Sao_Paulo
+ExecStart=/opt/rasante/venv/bin/python -B -X utf8 -m rasante.celular servir --pasta /var/lib/rasante/dados --porta 8790
+StateDirectory=rasante
+StateDirectoryMode=0700
+Restart=always
+RestartSec=3
+KillMode=control-group
+TimeoutStopSec=8
+MemoryHigh=1100M
+MemoryMax=1400M
+TasksMax=200
+CPUWeight=80
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+# de /opt, só o que é dele; /srv e os segredos dos outros serviços nem aparecem
+TemporaryFileSystem=/opt:ro /srv:ro
+BindReadOnlyPaths=/opt/rasante
+InaccessiblePaths=-/etc/huginn -/etc/rasante -/var/lib/docker
+
+[Install]
+WantedBy=multi-user.target

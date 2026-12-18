@@ -1,0 +1,371 @@
+"""As Penas: imagem e vídeo criados pela NOSSA conta na OpenRouter e pagos em Penas (1 Pena = R$ 0,10; cobra-se o dobro do custo).
+A chave fica só no servidor. O computador da pessoa pede ao servidor com a senha do aparelho, a mesma do celular, e recebe o arquivo pronto.
+A conversa com a IA continua sendo a da pessoa: Pena não paga conversa (decisão do Castro, 17/12/2026)."""
+import base64, datetime as dt, hmac, json, math, os, re, secrets, threading, time
+from pathlib import Path
+
+PENA_REAIS, MARGEM, DOLAR, IOF = .10, 2.0, 5.73, 1.035      # o dólar é premissa: conferir de tempos em tempos
+MODELOS = {"imagem": "google/gemini-nano-banana-3", "video": "google/veo-3.1-lite"}      # medido em 17/12/2026: a imagem em 8 s por US$ 0,039
+RESERVA = {"imagem": 6, "video": 50}                          # o que se separa antes; o que sobra volta quando chega o custo de verdade
+FORMATOS = ("16:9", "9:16", "1:1", "4:3", "3:4")
+API = "https://openrouter.ai/api/v1"
+
+
+def penas(custo_usd):
+    """Quantas Penas custa o que custou `custo_usd` à nossa conta."""
+    return max(1, math.ceil(float(custo_usd) * DOLAR * IOF * MARGEM / PENA_REAIS - 1e-9))
+
+
+def _ler(f):
+    try:
+        d = json.loads(Path(f).read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+class SemPenas(Exception):
+    """Acabaram as Penas, ou o aparelho não tem conta. A mensagem é para ela ler."""
+
+
+def _trocar(novo, f):
+    """Troca o arquivo de uma vez. No Windows a troca falha enquanto outra linha lê o arquivo: tenta de novo por até 0,4 s (no Linux do servidor, nunca falha)."""
+    for i in range(40):
+        try:
+            os.replace(novo, f); return
+        except PermissionError:
+            if i == 39:
+                raise
+            time.sleep(.01)
+
+
+class Carteira:
+    """O saldo de um aparelho, em Penas, e o extrato. Uma trava por pasta: dois pedidos ao mesmo tempo não gastam a mesma Pena."""
+    _travas, _geral = {}, threading.Lock()
+
+    def __init__(self, pasta):
+        self.pasta = Path(pasta); self.f, self.x = self.pasta / "penas.json", self.pasta / "penas.jsonl"
+        with Carteira._geral:
+            self.trava = Carteira._travas.setdefault(str(self.pasta.resolve()), threading.Lock())
+
+    def saldo(self):
+        return int(_ler(self.f).get("saldo", 0))
+
+    def mexer(self, n, motivo, minimo=0, **k):
+        """Soma `n` (negativo = gasta). Não deixa o saldo ficar abaixo de `minimo`: devolve None e nada muda. Devolve o saldo novo."""
+        with self.trava:
+            s = self.saldo() + int(n)
+            if n < 0 and s < minimo:
+                return None
+            self.pasta.mkdir(parents=True, exist_ok=True); t = self.f.with_suffix(".tmp"); t.write_text(json.dumps({"saldo": s}), encoding="utf-8"); _trocar(t, self.f)
+            with open(self.x, "a", encoding="utf-8") as e:
+                e.write(json.dumps({"quando": time.strftime("%Y-%m-%d %H:%M:%S"), "motivo": motivo, "penas": int(n), "saldo": s, **k}, ensure_ascii=False) + "\n")
+            return s
+
+
+# ── no servidor: quem fala com a OpenRouter ──
+def _pedir(metodo, url, chave, corpo=None, prazo=120, cru=False):
+    import urllib.error, urllib.request                      # só aqui: o servidor também abre em máquina que não tem o que o urllib procura ao nascer
+    r = urllib.request.Request(url, json.dumps(corpo).encode() if corpo is not None else None, {"Authorization": "Bearer " + chave, "Content-Type": "application/json", "User-Agent": "Rasante"}, method=metodo)
+    try:
+        with urllib.request.urlopen(r, timeout=prazo) as x:
+            b = x.read(); return b if cru else json.loads(b)
+    except urllib.error.HTTPError as e:                       # a mensagem do provedor, nunca a chave
+        try:
+            m = json.loads(e.read()).get("error", {}); m = m.get("message") if isinstance(m, dict) else str(m)
+        except ValueError:
+            m = ""
+        raise RuntimeError(f"o provedor recusou ({e.code}){': ' + str(m)[:160] if m else ''}") from None
+
+
+def criar_imagem(texto, formato, chave, modelo=MODELOS["imagem"]):
+    """(bytes da imagem, tipo, custo em dólar)."""
+    d = _pedir("POST", API + "/images", chave, {"model": modelo, "prompt": texto, "resolution": "1K", "aspect_ratio": formato})
+    i = (d.get("data") or [{}])[0]
+    if not i.get("b64_json"):
+        raise RuntimeError("o provedor não devolveu a imagem")
+    b = base64.b64decode(i["b64_json"]); return b, "image/jpeg" if b[:2] == b"\xff\xd8" else "image/png", float((d.get("usage") or {}).get("cost") or 0)
+
+
+def criar_video(texto, formato, chave, modelo=MODELOS["video"], largar=lambda: False):
+    """(bytes do vídeo, tipo, custo em dólar). O provedor faz por trás: pergunta-se de tempos em tempos."""
+    d = _pedir("POST", API + "/videos", chave, {"model": modelo, "prompt": texto, "duration": 8, "resolution": "720p", "aspect_ratio": formato if formato in ("16:9", "9:16") else "16:9"}); fim = time.time() + 600
+    while d.get("status") not in ("completed", "failed", "cancelled", "expired"):
+        if time.time() > fim or largar():
+            raise RuntimeError("o vídeo demorou demais")
+        time.sleep(8); d = _pedir("GET", d.get("polling_url") or f"{API}/videos/{d['id']}", chave)
+    if d["status"] != "completed" or not d.get("unsigned_urls"):
+        raise RuntimeError(f"o vídeo não saiu ({d['status']})")
+    return _pedir("GET", d["unsigned_urls"][0], chave, prazo=180, cru=True), "video/mp4", float((d.get("usage") or {}).get("cost") or 0)
+
+
+class Oficina:
+    """Os pedidos em andamento no servidor. Separa as Penas antes, acerta pelo custo de verdade depois, devolve tudo se der errado."""
+
+    def __init__(self, chave, fazer=None):
+        self.chave, self.pedidos, self.trava = chave, {}, threading.Lock(); self.fazer = fazer or {"imagem": criar_imagem, "video": criar_video}
+
+    def comecar(self, pasta, quem, tipo, texto, formato):
+        if tipo not in RESERVA or not (texto := " ".join(str(texto).split())[:1500]):
+            raise ValueError("pedido incompleto")
+        if not self.chave:
+            raise SemPenas("As Penas ainda não estão ligadas neste servidor.")
+        c, formato = Carteira(pasta), formato if formato in FORMATOS else "16:9"
+        if c.mexer(-RESERVA[tipo], "reserva", tipo=tipo) is None:
+            raise SemPenas(f"Faltam Penas: {'um vídeo' if tipo == 'video' else 'uma imagem'} usa até {RESERVA[tipo]} e você tem {c.saldo()}.")
+        n = secrets.token_urlsafe(9); p = {"estado": "criando", "tipo": tipo, "quem": quem, "desde": time.time()}
+        with self.trava:
+            self.pedidos = {k: v for k, v in self.pedidos.items() if time.time() - v["desde"] < 3600}; self.pedidos[n] = p
+        threading.Thread(target=self._fazer, args=(p, c, tipo, texto, formato), daemon=True).start()
+        return {"id": n, "estado": "criando", "saldo": c.saldo()}
+
+    def _fazer(self, p, c, tipo, texto, formato):
+        try:
+            b, mime, custo = self.fazer[tipo](texto, formato, self.chave)
+            n = penas(custo) if custo else RESERVA[tipo]; s = c.mexer(RESERVA[tipo] - n, "criou", minimo=-10**9, tipo=tipo, custo_usd=round(custo, 5), cobrado=n)
+            p.update(estado="pronta", arquivo=b, mime=mime, penas=n, saldo=s)
+        except Exception as e:                                # deu errado: as Penas voltam
+            p.update(estado="falhou", erro=str(e)[:200], saldo=c.mexer(RESERVA[tipo], "estorno", tipo=tipo, erro=str(e)[:120]))
+
+    def ver(self, n, quem):
+        """O pedido, se for deste aparelho. Pronto, sai daqui: o arquivo é entregue uma vez."""
+        with self.trava:
+            p = self.pedidos.get(n)
+            if not p or p["quem"] != quem:
+                return None
+            if p["estado"] != "criando":
+                self.pedidos.pop(n)
+        return {k: v for k, v in p.items() if k not in ("quem", "desde")}
+
+
+def atender(oficina, pasta, quem, partes, nome="", caixa=None):
+    """(status, resposta) para «/rasante/penas[/criar/<tipo>/<pedido em base64>|/pronto/<id>]»."""
+    pasta = Path(pasta) / quem
+    if partes == []:
+        return 200, {"saldo": Carteira(pasta).saldo(), "pena_reais": PENA_REAIS, "reserva": RESERVA, "aparelho": nome}
+    if partes == ["extrato"]:                                 # os 40 movimentos mais novos, para o painel
+        try:
+            linhas = Carteira(pasta).x.read_text(encoding="utf-8").splitlines()[-40:]
+        except OSError:
+            linhas = []
+        return 200, {"extrato": [json.loads(l) for l in reversed(linhas) if l.strip()]}
+    if partes[0] == "criar" and len(partes) == 3:
+        try:
+            d = json.loads(base64.urlsafe_b64decode(partes[2] + "=" * (-len(partes[2]) % 4)).decode("utf-8"))
+            return 200, oficina.comecar(pasta, quem, partes[1], d.get("texto", ""), d.get("formato", ""))
+        except SemPenas as e:
+            return 402, {"erro": str(e), "saldo": Carteira(pasta).saldo()}
+        except (ValueError, AttributeError):
+            return 400, {"erro": "pedido incompleto"}
+    if partes[0] == "comprar" and len(partes) == 2:
+        try:
+            return 200, (caixa or Caixa(pasta, "", "")).comprar(quem, nome, partes[1])
+        except SemPenas as e:
+            return 503, {"erro": str(e)}
+        except ValueError:
+            return 400, {"erro": "pacote"}
+        except (RuntimeError, OSError) as e:
+            return 502, {"erro": f"Não consegui abrir o pagamento agora ({e}). Tente de novo em instantes."}
+    if partes[0] == "pronto" and len(partes) == 2 and (p := oficina.ver(partes[1], quem)):
+        if p["estado"] == "pronta":
+            p["arquivo"] = base64.b64encode(p["arquivo"]).decode()
+        return 200, p
+    return 404, {"erro": "nao existe"}
+
+
+# ── a compra de Penas (no servidor) ──
+PACOTES = {"100": (100, 10.0), "300": (300, 27.0), "1000": (1000, 80.0)}      # Castro, 17/12/2026: recebe a Galdur, pelo Asaas
+ASAAS = "https://api.asaas.com/v3"
+FORMA = {"PIX": "pix", "BOLETO": "boleto", "CREDIT_CARD": "cartao", "DEBIT_CARD": "cartao"}
+
+
+def _grava(f, d):
+    f.parent.mkdir(parents=True, exist_ok=True); t = f.with_suffix(".tmp"); t.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8"); _trocar(t, f)
+
+
+class Caixa:
+    """A venda de Penas pelo Asaas da Galdur. Cada compra é um link de pagamento só daquele aparelho e daquele pacote. O aviso do Asaas põe as Penas
+    na conta uma vez só (cartão avisa duas: confirmado e recebido), o estorno tira, e a venda entra no banco-mestre. A conta do Asaas é da Galdur
+    inteira: pagamento que não é de Penas volta 200 e é esquecido, senão o Asaas trava a fila de avisos dos outros produtos."""
+
+    def __init__(self, pasta, chave, token, banco=None, asaas=None):
+        self.pasta, self.chave, self.token, self.banco = Path(pasta), chave, token, banco
+        self.asaas, self.f, self.trava = asaas or self._asaas, Path(pasta) / "compras.json", threading.Lock()
+
+    def _asaas(self, metodo, caminho, corpo=None):
+        import urllib.error, urllib.request
+        r = urllib.request.Request(ASAAS + caminho, json.dumps(corpo).encode() if corpo is not None else None, {"access_token": self.chave, "Content-Type": "application/json", "User-Agent": "Rasante"}, method=metodo)
+        try:
+            with urllib.request.urlopen(r, timeout=40) as x:
+                return json.loads(x.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f"o Asaas recusou ({e.code})") from None
+
+    def comprar(self, quem, nome, pacote):
+        """{"url", "penas", "valor"}: a página de pagamento do Asaas (Pix, cartão ou boleto) daquele pacote."""
+        if pacote not in PACOTES:
+            raise ValueError("pacote")
+        if not (self.chave and self.token):
+            raise SemPenas("A compra de Penas ainda não está ligada neste servidor.")
+        n, valor = PACOTES[pacote]
+        d = self.asaas("POST", "/paymentLinks", {"name": f"{n} Penas do Rasante", "description": "Penas para criar imagem e vídeo na tela com o Rasante. Pagamento único, sem mensalidade.",
+                                                 "value": valor, "billingType": "UNDEFINED", "chargeType": "DETACHED", "dueDateLimitDays": 2, "notificationEnabled": False, "externalReference": f"rasante-penas:{quem}:{pacote}"})
+        if not d.get("id") or not str(d.get("url", "")).startswith("https://"):
+            raise RuntimeError("o Asaas não devolveu o link")
+        with self.trava:
+            c = _ler(self.f); c[d["id"]] = {"quem": quem, "nome": nome, "pacote": pacote, "criado": time.strftime("%Y-%m-%d %H:%M:%S"), "pagos": [], "estornos": []}; _grava(self.f, c)
+        return {"url": d["url"], "penas": n, "valor": valor}
+
+    def aviso(self, token, corpo):
+        """(status, resposta) para o aviso do Asaas."""
+        if not self.token or not hmac.compare_digest(str(token or "").encode(), self.token.encode()):
+            return 401, {"erro": "token"}
+        ev, p = corpo.get("event"), corpo.get("payment") or {}
+        paga, volta = ev in ("PAYMENT_CONFIRMED", "PAYMENT_RECEIVED"), ev in ("PAYMENT_REFUNDED", "PAYMENT_CHARGEBACK_REQUESTED")
+        link, ref, pid = p.get("paymentLink"), str(p.get("externalReference") or ""), str(p.get("id") or "")
+        if not (paga or volta) or not pid:
+            return 200, {"ignorado": True}
+        with self.trava:
+            c = _ler(self.f); k = link if link in c else None
+            if not k and (m := re.fullmatch(r"rasante-penas:([0-9a-f]{8}):(\d+)", ref)) and m[2] in PACOTES:      # cobrança feita à mão para um aparelho, sem link
+                k = "ref:" + pid; c.setdefault(k, {"quem": m[1], "nome": "", "pacote": m[2], "criado": time.strftime("%Y-%m-%d %H:%M:%S"), "pagos": [], "estornos": []})
+            if not k:
+                return 200, {"ignorado": True}
+            compra = c[k]; n = PACOTES[compra["pacote"]][0]; car = Carteira(self.pasta / compra["quem"])
+            if paga:
+                if pid in compra["pagos"]:
+                    return 200, {"ja": True}
+                compra["pagos"].append(pid); _grava(self.f, c)
+                s = car.mexer(n, "compra", minimo=-10**9, pacote=compra["pacote"], valor=float(p.get("value") or 0), asaas=pid)
+            else:
+                if pid not in compra["pagos"] or pid in compra["estornos"]:
+                    return 200, {"ja": True}
+                compra["estornos"].append(pid); _grava(self.f, c)
+                s = car.mexer(-n, "estorno_compra", minimo=-10**9, pacote=compra["pacote"], asaas=pid)
+        if paga:
+            threading.Thread(target=self._depois, args=(link if k == link else None, p, dict(compra)), daemon=True).start()
+        return 200, {"ok": True, "saldo": s}
+
+    def _depois(self, link, p, compra):
+        """Com as Penas já na conta: fecha o link (não paga duas vezes) e registra a venda no banco-mestre. Falha aqui não tira Penas de ninguém."""
+        if link:
+            try:
+                a = self.asaas("GET", f"/paymentLinks/{link}"); self.asaas("PUT", f"/paymentLinks/{link}", {**{k: a[k] for k in ("name", "value", "billingType", "chargeType", "dueDateLimitDays") if a.get(k) is not None}, "active": False})
+            except (RuntimeError, OSError, KeyError, ValueError):
+                pass
+        if not self.banco or p.get("status") == "RECEIVED_IN_CASH":      # dinheiro marcado à mão no Asaas não é venda pelo aplicativo: quem lança é a pessoa
+            return
+        try:
+            cli = self.asaas("GET", f"/customers/{p.get('customer', '')}") if p.get("customer") else {}
+            data = dt.date.fromisoformat(str(p.get("clientPaymentDate") or p.get("paymentDate") or p.get("confirmedDate") or dt.date.today().isoformat())[:10])
+            self.banco(nome=cli.get("name") or compra.get("nome") or "Comprador do Rasante", email=cli.get("email") or "", cpf=re.sub(r"\D", "", cli.get("cpfCnpj") or "") or None, telefone=cli.get("mobilePhone") or cli.get("phone") or None,
+                       valor=float(p.get("value") or PACOTES[compra["pacote"]][1]), data=data, pid=str(p["id"]), forma=FORMA.get(p.get("billingType"), str(p.get("billingType") or "").lower() or None), pacote=compra["pacote"])
+        except Exception as e:                                 # fica registrado no diário do serviço para conferir
+            print(time.strftime("%H:%M:%S"), "banco-mestre: venda de Penas", p.get("id"), "não gravou:", type(e).__name__, str(e)[:200], flush=True)
+
+
+def banco_mestre(url, jwt):
+    """Grava a venda no banco-mestre pelo PostgREST desta máquina, com o papel rasante_penas_writer (só clientes da Galdur, só pagamentos de origem
+    'rasante-penas'). Idempotente pelo id do pagamento no Asaas. Vencimento = pago_em = data real do dinheiro; competência = 1º do mês."""
+    import urllib.error, urllib.parse, urllib.request
+
+    def pede(metodo, caminho, corpo=None, prefer=""):
+        r = urllib.request.Request(url.rstrip("/") + caminho, json.dumps(corpo).encode() if corpo is not None else None, {"Authorization": "Bearer " + jwt, "Content-Type": "application/json", "Accept": "application/json", **({"Prefer": prefer} if prefer else {})}, method=metodo)
+        with urllib.request.urlopen(r, timeout=20) as x:
+            b = x.read(); return json.loads(b) if b else []
+
+    def registrar(nome, email, cpf, telefone, valor, data, pid, forma, pacote):
+        q = urllib.parse.quote
+        if pede("GET", f"/galdur_pagamentos?select=id&origem=eq.rasante-penas&origem_ref=eq.{q(pid)}"):
+            return
+        achado = [c for c in pede("GET", f"/galdur_clientes?select=id,status,email&entidade=eq.galdur&email=ilike.{q(email)}&limit=5") if str(c.get("email") or "").lower() == email.lower()] if email else []
+        if not achado and cpf:
+            achado = pede("GET", f"/galdur_clientes?select=id,status&entidade=eq.galdur&cpf_cnpj=eq.{q(cpf)}&limit=1")
+        if achado:
+            cid = achado[0]["id"]
+            if achado[0].get("status") != "ativo":
+                pede("PATCH", f"/galdur_clientes?id=eq.{q(str(cid))}", {"status": "ativo"})
+        else:
+            novo = {"nome": nome, "cpf_cnpj": cpf, "tipo": "PJ" if cpf and len(cpf) == 14 else "PF", "entidade": "galdur", "email": email or None, "telefone": telefone, "status": "ativo", "observacoes": f"Rasante: comprou {PACOTES[pacote][0]} Penas em {data.strftime('%d/%m/%Y')}."}
+            try:
+                cid = pede("POST", "/galdur_clientes", novo, "return=representation")[0]["id"]
+            except urllib.error.HTTPError as e:                # o CPF já é de um cliente de outra entidade: entra sem ele, como no Guia do Hóspede
+                if e.code != 409 or not cpf:
+                    raise
+                cid = pede("POST", "/galdur_clientes", {**novo, "cpf_cnpj": None}, "return=representation")[0]["id"]
+        pede("POST", "/galdur_pagamentos", {"cliente_id": cid, "tipo": "avulso", "descricao": f"Rasante — {PACOTES[pacote][0]} Penas", "valor": valor, "competencia": data.replace(day=1).isoformat(), "vencimento": data.isoformat(),
+                                             "pago_em": data.isoformat(), "status": "pago", "metodo": forma, "origem": "rasante-penas", "origem_ref": pid, "recorrente": False})
+    return registrar
+
+
+def aviso_por_http(caixa, casa, porta):
+    """O aviso do Asaas chega por POST, e o servidor do celular só fala websocket: um ouvido HTTP só para isto, numa porta ao lado."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class Ouvido(BaseHTTPRequestHandler):
+        def do_POST(s):
+            n = int(s.headers.get("Content-Length") or 0)
+            if s.path.split("?")[0] != "/rasante/penas/asaas" or not 0 < n <= 512_000:
+                s._diz(404, {"erro": "nao existe"}); return
+            try:
+                corpo = json.loads(s.rfile.read(n))
+            except ValueError:
+                s._diz(400, {"erro": "json"}); return
+            s._diz(*caixa.aviso(s.headers.get("asaas-access-token"), corpo if isinstance(corpo, dict) else {}))
+
+        def _diz(s, st, d):
+            b = json.dumps(d).encode(); s.send_response(st); s.send_header("Content-Type", "application/json"); s.send_header("Content-Length", str(len(b))); s.end_headers(); s.wfile.write(b)
+
+        def log_message(s, *a):
+            pass
+    h = ThreadingHTTPServer((casa, porta), Ouvido); threading.Thread(target=h.serve_forever, daemon=True).start(); return h
+
+
+# ── no computador da pessoa ──
+SERVIDOR = "https://admin.galdur.com.br"
+
+
+class Conta:
+    """A conta do Rasante neste computador: o servidor e a senha do aparelho. `senha()` devolve a senha já aberta (o cofre do Windows guarda cifrada)."""
+
+    def __init__(self, senha, servidor=SERVIDOR):
+        self.senha, self.servidor = senha, servidor.rstrip("/")
+
+    def _pedir(self, caminho, prazo=30):
+        import urllib.error, urllib.request
+        r = urllib.request.Request(self.servidor + "/rasante/penas" + caminho, headers={"Authorization": "Bearer " + self.senha(), "User-Agent": "Rasante"})
+        try:
+            with urllib.request.urlopen(r, timeout=prazo) as x:
+                return json.loads(x.read())
+        except urllib.error.HTTPError as e:
+            try:
+                d = json.loads(e.read())
+            except ValueError:
+                d = {}
+            if e.code == 401:
+                raise SemPenas("Este computador não está ligado à sua conta do Rasante.") from None
+            if e.code == 402:
+                raise SemPenas(d.get("erro") or "Acabaram as Penas.") from None
+            raise OSError(d.get("erro") or f"o servidor respondeu {e.code}") from None
+
+    def saldo(self):
+        return self._pedir("")["saldo"]
+
+    def criar(self, tipo, texto, formato="16:9", largar=lambda: False, aviso=lambda d: None):
+        """(bytes, tipo do arquivo, Penas gastas, saldo). `aviso` recebe o andamento; `largar()` verdadeiro = ela mandou parar (as Penas daquele pedido se resolvem no servidor)."""
+        pedido = base64.urlsafe_b64encode(json.dumps({"texto": texto, "formato": formato}, ensure_ascii=False).encode()).decode().rstrip("=")
+        d = self._pedir(f"/criar/{tipo}/{pedido}"); aviso(d); n, fim = d["id"], time.time() + (660 if tipo == "video" else 150)
+        while time.time() < fim:
+            if largar():
+                raise InterruptedError("ela mandou parar")
+            time.sleep(1.2 if tipo == "imagem" else 4); d = self._pedir(f"/pronto/{n}", 60)
+            if d["estado"] == "pronta":
+                return base64.b64decode(d["arquivo"]), d["mime"], d["penas"], d["saldo"]
+            if d["estado"] == "falhou":
+                raise OSError(d.get("erro") or "não saiu")
+        raise OSError("demorou demais")
+
+
+def nome_do_arquivo(texto, mime, agora=time.localtime):
+    """«2026-12-17 19h40 uma ave sobre a cidade.png»: o que ela pediu, sem o que não pode ir num nome de arquivo."""
+    t = re.sub(r"[^\w\s-]", "", str(texto), flags=re.U); t = " ".join(t.split()[:8])[:60].strip() or "Rasante"
+    return time.strftime("%Y-%m-%d %Hh%M ", agora()) + t + {"image/png": ".png", "image/jpeg": ".jpg", "video/mp4": ".mp4"}.get(mime, ".bin")

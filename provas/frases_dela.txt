@@ -1,0 +1,453 @@
+sim
+não
+nao
+ok
+pode
+para
+pare
+cancela
+cancelar
+cancele
+para tudo
+pare tudo
+para com isso
+chega
+esquece
+deixa
+deixa pra lá
+desfaz
+volta
+vai
+vá
+vamos
+bora
+isso
+isso mesmo
+certo
+tá bom
+beleza
+valeu
+obrigado
+obrigada
+bom dia
+boa tarde
+oi
+olá
+tchau
+um
+dois
+três
+uma
+a
+e
+é
+o
+de
+em
+no
+na
+me
+te
+se
+já
+agora
+aqui
+ali
+lá
+como
+quando
+onde
+quem
+que
+por que
+porque
+qual
+quanto
+mais
+menos
+muito
+pouco
+tudo
+nada
+nunca
+sempre
+talvez
+claro
+com certeza
+exato
+correto
+errado
+de novo
+outra vez
+repete
+repita
+de volta
+fecha
+fecha isso
+fecha a janela
+abre
+abre o google
+abre o youtube
+abre o gmail
+abre o word
+abre o excel
+abre o chrome
+abre o spotify
+abre o whatsapp
+abre o zoom
+abre o teams
+abre o maps
+abre o drive
+abre a calculadora
+abre o bloco de notas
+abre o paint
+abre o explorador
+abre o discord
+abre o telegram
+abre o facebook
+abre o instagram
+abre o twitter
+abre o linkedin
+abre o netflix
+abre o canva
+abre o notion
+abre o figma
+abre o photoshop
+abre o premiere
+abre o autocad
+abre o sketchup
+abre o powerpoint
+abre o outlook
+abre o onedrive
+abre o dropbox
+abre o steam
+abre o google drive
+abre o google maps
+abre o google docs
+abre o google agenda
+abre o google meet
+google
+youtube
+gmail
+excel
+chrome
+spotify
+whatsapp
+zoom
+teams
+maps
+calendar
+discord
+telegram
+facebook
+instagram
+twitter
+linkedin
+netflix
+canva
+notion
+figma
+photoshop
+autocad
+sketchup
+powerpoint
+outlook
+onedrive
+dropbox
+steam
+chat gpt
+chatgpt
+claude
+copilot
+bing
+yahoo
+amazon
+mercado livre
+shopee
+ifood
+uber
+waze
+pause
+menu
+login
+logout
+download
+upload
+print
+delete
+undo
+redo
+paste
+select all
+settings
+subscribe
+reply
+new tab
+nova aba
+nova guia
+nova janela
+aba anterior
+próxima aba
+atualiza
+atualiza a página
+recarrega
+volta a página
+avança
+rola para baixo
+rola para cima
+desce
+sobe
+mais para baixo
+role
+rolar
+scroll
+zoom in
+zoom out
+aumenta o zoom
+diminui o zoom
+tela cheia
+minimiza
+maximiza
+restaura
+copia
+cola
+recorta
+seleciona tudo
+salva
+imprime
+envia
+manda
+responde
+clica
+clica aqui
+clica em entrar
+clica em login
+clica em sign in
+clica em enviar
+clica em download
+clica em start
+clica em play
+clica em get started
+clica em next
+clica em continue
+clica em cancel
+clica em ok
+clica em save
+clica em open
+clica em home
+clica em menu
+clica em search
+clica em settings
+clica em help
+duplo clique
+clique duplo
+botão direito
+clica com o botão direito
+clica no primeiro
+clica no segundo
+clica no terceiro
+clica no último
+clica na primeira
+clica no link
+clica no botão
+clica no menu
+clica na imagem
+digita olá
+digita bom dia
+escreve oi
+escreve hello
+escreve thank you
+escreve my name is
+digita www.google.com
+pesquisa no google
+pesquisa por restaurantes
+pesquisa pizza
+pesquisa padaria
+procura padaria na savassi
+procura farmácia perto
+procura no maps
+busca
+busca por
+busca receita de bolo
+toca uma música
+toca beatles
+toca queen
+toca coldplay
+toca the beatles
+toca imagine dragons
+toca bohemian rhapsody
+pausa a música
+próxima música
+volume
+aumenta o volume
+diminui o volume
+muda o volume
+muda
+troca
+tira
+mostra
+mostra onde
+me mostra onde apaga
+onde fica
+onde está
+cadê
+qual é
+o que é
+quem é
+o que está na tela
+lê a tela
+lê isso
+lê para mim
+resume
+traduz
+explica
+ajuda
+me ajuda
+socorro
+espera
+espera um pouco
+um momento
+já volto
+continua
+segue
+próximo
+anterior
+primeiro
+último
+cima
+baixo
+esquerda
+direita
+meio
+centro
+topo
+fundo
+início
+fim
+sim por favor
+não obrigado
+pode ser
+pode sim
+pode não
+não pode
+pode parar
+pode cancelar
+pode fechar
+pode abrir
+pode ir
+pode continuar
+para por favor
+cancela isso
+cancela tudo
+cancela a ação
+cancela o pedido
+cancelar tudo
+parar tudo
+parar agora
+para agora
+para já
+para aí
+para ai
+cancel
+cancel it
+para para
+para para para
+chega disso
+cala a boca
+silêncio
+quieto
+sai
+sair
+saia
+encerra
+encerrar
+termina
+terminar
+acaba
+acabar
+desliga
+desligar
+liga
+ligar
+reinicia
+reiniciar
+bloqueia
+desbloqueia
+logar
+entrar
+entra
+entre
+vai para
+vai até
+vá para
+ir para
+ir até
+ir ao
+ir à
+mande
+mandar
+mande uma mensagem
+manda mensagem
+manda um zap
+manda um email
+manda pro marcelo
+manda pra ludmila
+envia para luana
+fala com larissa
+liga para o matheus
+chama o castro
+marca reunião
+agenda
+agenda uma reunião
+cria um evento
+lembra
+lembrete
+anota
+anotar
+nota
+salva como
+salva em pdf
+exporta
+importa
+baixa
+baixar
+instala
+desinstala
+atualiza o windows
+configurações
+painel de controle
+gerenciador de tarefas
+prompt de comando
+terminal
+powershell
+cmd
+git
+github
+gitlab
+vscode
+visual studio
+python
+node
+npm
+docker
+sql
+html
+css
+javascript
+react
+tailwind
+supabase
+vercel
+render
+cloudflare
+openai
+anthropic
+gemini
+mistral
+ok google
+alexa
+siri
+hey google
+hey siri
+us
+do

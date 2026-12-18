@@ -1,0 +1,156 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Rasante</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file: 'unsafe-inline'; script-src 'self' file:; img-src 'self' file: data:; font-src 'self' file:">
+<link rel="stylesheet" href="configurar.css"><link rel="stylesheet" href="fluxos.css"></head><body>
+<svg hidden><defs>
+<symbol id="i-inicio" viewBox="0 0 24 24"><path d="M2 18h20M4 14c4-1 6-7 10-8 3-.6 5 1 6 3-3-.6-5 .4-7 3"/></symbol>
+<symbol id="i-rotinas" viewBox="0 0 24 24"><circle cx="5" cy="18" r="2.2"/><circle cx="19" cy="6" r="2.2"/><path d="M7.2 18H15a3.6 3.6 0 0 0 0-7.2H9A3.2 3.2 0 0 1 9 6h7.8"/></symbol>
+<symbol id="i-sites" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3.6 6 3.6 9S15 18 12 21c-3-3-3.6-6-3.6-9S9 6 12 3"/></symbol>
+<symbol id="i-memoria" viewBox="0 0 24 24"><path d="M6 3.5h12v17l-6-4.3-6 4.3z"/></symbol>
+<symbol id="i-voz" viewBox="0 0 24 24"><path d="M4 10v4M8 6.5v11M12 3.5v17M16 7.5v9M20 10.5v3"/></symbol>
+<symbol id="i-diario" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5.3l3.5 2"/></symbol>
+<symbol id="i-ajustes" viewBox="0 0 24 24"><path d="M4 7h9M18 7h2M4 17h2M11 17h9"/><circle cx="15.5" cy="7" r="2.4"/><circle cx="8.5" cy="17" r="2.4"/></symbol>
+<symbol id="i-passeio" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.6 2.3c-.9.4-1.2 1-1.2 1.9M12 16.6v.1"/></symbol>
+<symbol id="i-agenda" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4M8 14h3M8 17h6"/></symbol>
+<symbol id="i-fluxo" viewBox="0 0 24 24"><rect x="2.5" y="4" width="7" height="5.5" rx="1.8"/><rect x="14.5" y="14.5" width="7" height="5.5" rx="1.8"/><path d="M9.5 6.8H13a3 3 0 0 1 3 3v4.700M6 9.5v5.200a2.5 2.5 0 0 0 2.5 2.5h6"/></symbol>
+<symbol id="i-ia" viewBox="0 0 24 24"><path d="M11 3.5l1.900 5.600 5.600 1.900-5.600 1.900L11 18.5l-1.900-5.600L3.5 11l5.600-1.900zM18.5 15.5l.8 2.200 2.200.8-2.200.8-.8 2.200-.8-2.200-2.200-.8 2.200-.8z"/></symbol>
+<symbol id="i-penas" viewBox="0 0 24 24"><path d="M20.5 3.5C12 3.5 6.500 8.500 5.500 15.500L4 20.500"/><path d="M20.5 3.5c-.400 7.500-5.200 12.300-12 12.700M9 12h5.500M11.200 8.300H17"/></symbol>
+<symbol id="i-fechar" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+</defs></svg>
+<aside>
+  <div class="marca"><img src="../../marca/oficial/rasante-simbolo.svg" alt=""><b>Rasante</b></div>
+  <nav role="tablist" aria-label="Partes do Rasante">
+    <button role="tab" aria-controls="inicio" data-a="inicio"><svg><use href="#i-inicio"/></svg>Início</button>
+    <button role="tab" aria-controls="penas" data-a="penas"><svg><use href="#i-penas"/></svg>Penas<span class="nav-penas" id="navPenas" hidden></span></button>
+    <button role="tab" aria-controls="agenda" data-a="agenda"><svg><use href="#i-agenda"/></svg>Agenda</button>
+    <button role="tab" aria-controls="fluxo" data-a="fluxo"><svg><use href="#i-fluxo"/></svg>Fluxos</button>
+    <button role="tab" aria-controls="diario" data-a="diario"><svg><use href="#i-diario"/></svg>Diário</button>
+    <hr>
+    <button role="tab" aria-controls="rotinas" data-a="rotinas"><svg><use href="#i-rotinas"/></svg>Rotinas</button>
+    <button role="tab" aria-controls="sites" data-a="sites"><svg><use href="#i-sites"/></svg>Sites</button>
+    <button role="tab" aria-controls="memoria" data-a="memoria"><svg><use href="#i-memoria"/></svg>Memória</button>
+    <hr>
+    <button role="tab" aria-controls="ia" data-a="ia"><svg><use href="#i-ia"/></svg>Inteligência</button>
+    <button role="tab" aria-controls="voz" data-a="voz"><svg><use href="#i-voz"/></svg>Voz</button>
+    <button role="tab" aria-controls="ajustes" data-a="ajustes"><svg><use href="#i-ajustes"/></svg>Ajustes</button>
+    <button role="tab" aria-controls="passeio" data-a="passeio"><svg><use href="#i-passeio"/></svg>Como usar</button>
+  </nav>
+  <div id="ias" class="ias" role="group" aria-label="Quem pensa, e quanto resta do limite"></div>
+  <p id="situacao" class="situacao" role="status"><i></i><span></span></p>
+</aside>
+<button type="button" id="quem" class="quem" aria-haspopup="dialog" aria-expanded="false" aria-controls="escolher"></button>
+<div id="iasCartao" class="ias-cartao" hidden></div>
+<div id="escolher" class="escolher" role="dialog" aria-label="Escolher quem pensa" hidden>
+  <div class="esc-lado" id="escolherLado" role="tablist" aria-label="Provedores" aria-orientation="vertical"></div>
+  <div class="esc-meio"><header><h2 id="escolherNome"></h2><p id="escolherPlano"></p></header><input type="search" id="escolherAcha" placeholder="Procurar modelo" aria-label="Procurar modelo" autocomplete="off" spellcheck="false">
+    <div class="esc-lista" id="escolherLista" role="listbox" aria-label="Modelos"></div>
+    <footer id="escolherPe"><div class="esc-ajustes"><label id="escolherEsforcoL">Esforço<select id="escolherEsforco"></select></label><button type="button" id="escolherRapido" class="rapido"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M13 3L5.5 13.5H11L10 21l8-11h-5.5z"/></svg>Rápido</button><button type="button" id="escolherFaz" class="b"></button></div><p id="escolherDiz" aria-live="polite"></p></footer></div>
+</div>
+<main>
+<section id="inicio" role="tabpanel" aria-label="Início">
+  <div class="voo" id="voo"><div class="voo-fala"><h1 id="hoje"></h1><p id="hoje2"></p></div><div class="ceu" id="ceu"></div><div class="dica" id="dica" hidden></div></div>
+  <form class="pedir" id="pedir"><label for="pedido" class="so-leitor">Pedir por escrito</label><input id="pedido" type="text" autocomplete="off" maxlength="500" placeholder="Peça por escrito: abre o YouTube, resume esta página…"><button class="b">Pedir</button></form>
+  <div class="licencas" id="licencas" hidden><h2>Falta liberar no Mac</h2><p class="d">O Mac pergunta uma vez. Toque no botão, ligue a chave do Rasante na tela que abrir e volte aqui.</p><div id="licencasLista"></div></div>
+  <button type="button" id="limiteAgora" class="limite-agora" hidden></button>
+  <div id="convite"></div>
+  <div class="duas"><div><h2>Suas rotinas</h2><div id="rapidas" class="rapidas"></div></div><div><h2>O que ele aprendeu</h2><ul id="novidades" class="novidades"></ul></div></div>
+  <div id="deSempre"></div>
+</section>
+<section id="agenda" role="tabpanel" aria-label="Agenda" hidden><header class="topo"><div><h1>Agenda</h1><p id="agendaSoma"></p></div><div class="troca" id="agendaVisao" role="group" aria-label="Como ver a agenda"><button type="button" data-v="dia">Dia</button><button type="button" data-v="semana">Semana</button><button type="button" data-v="mes">Mês</button></div></header>
+  <div class="barra-datas"><button type="button" class="b2 seta" id="agendaAntes" aria-label="Antes">‹</button><button type="button" class="b2" id="agendaHoje">Hoje</button><button type="button" class="b2 seta" id="agendaDepois" aria-label="Depois">›</button>
+    <div class="ag-roda"><button type="button" class="ag-data" id="agMes" aria-haspopup="listbox" aria-expanded="false"></button></div><div class="ag-roda"><button type="button" class="ag-data" id="agAno" aria-haspopup="listbox" aria-expanded="false"></button></div><h2 id="agendaTitulo" aria-live="polite"></h2><button type="button" class="b" id="agendaNovo">Marcar</button></div>
+  <svg class="so-leitor" aria-hidden="true"><filter id="lente" x="0" y="0" width="100%" height="100%"><feTurbulence type="fractalNoise" baseFrequency=".006 .011" numOctaves="1" seed="4" result="n"/><feGaussianBlur in="n" stdDeviation="3" result="m"/><feDisplacementMap in="SourceGraphic" in2="m" scale="34" xChannelSelector="R" yChannelSelector="G"/></filter></svg><div id="agendaCorpo"></div></section>
+<section id="fluxo" role="tabpanel" aria-label="Fluxos" hidden>
+  <div id="fxLista"><header class="topo"><div><h1>Fluxos</h1><p>Junte etapas e ele faz tudo na ordem: quando você disser o nome, na hora marcada ou pelo botão.</p></div><button type="button" class="b" id="fxNovo">Novo fluxo</button></header>
+    <div class="troca" id="fxQual" role="group" aria-label="O que ver"><button type="button" data-v="meus">Meus fluxos</button><button type="button" data-v="dia">Pedidos do dia</button></div>
+    <div id="fxMeus"><div id="fxCartoes"></div><h2>Prontos para usar</h2><div id="fxProntos" class="fx-prontos"></div></div>
+    <div id="fxDia" hidden><div class="fx-dia-topo"><p class="d">O caminho de cada pedido: o que você disse, quem decidiu e o que foi feito. Arraste para andar, use Ctrl e a roda do mouse para aproximar.</p><select id="fluxoDia" aria-label="Dia"></select></div>
+  <div class="quadro"><canvas id="quadro" tabindex="0" role="img"></canvas><div class="quadro-botoes" id="fluxoBotoes"><button type="button" id="fluxoMenos" aria-label="Afastar">−</button><button type="button" id="fluxoMais" aria-label="Aproximar">+</button><button type="button" id="fluxoTudo">Ver tudo</button></div><p class="vazio" id="fluxoVazio" hidden></p></div><div class="detalhe" id="fluxoDetalhe" aria-live="polite" hidden></div></div></div>
+  <div id="fxEditor" hidden>
+    <div class="fx-barra"><button type="button" class="b2 seta" id="fxVoltar" aria-label="Voltar para os fluxos">‹</button><input type="text" id="fxNome" aria-label="Nome do fluxo" maxlength="60" autocomplete="off" spellcheck="false"><button type="button" class="b2" id="fxJuntar">Juntar etapa</button><button type="button" class="b2 fx-ico" id="fxDesfazer" aria-label="Desfazer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7L4.500 11.500 9 16M5 11.500h9.500a4.500 4.500 0 0 1 0 9H11"/></svg></button><button type="button" class="b2 fx-ico" id="fxRefazer" aria-label="Refazer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 7l4.500 4.500L15 16M19 11.500H9.500a4.500 4.500 0 0 0 0 9H13"/></svg></button><button type="button" class="b" id="fxRodar">Executar</button><span id="fxSalvo" class="fx-salvo" role="status"></span></div>
+    <div id="fxMesa" class="fx-mesa" tabindex="0" role="application" aria-label="Quadro do fluxo. Tab anda pelas etapas, Enter configura, mais junta a próxima, setas movem, Delete tira, Ctrl Z desfaz.">
+      <div id="fxMundo" class="fx-mundo"><svg id="fxLigas" class="fx-ligas" aria-hidden="true"></svg><div id="fxNos"></div><div id="fxArea" class="fx-area" hidden></div><div id="fxLigaBotoes" class="fx-liga-botoes" hidden><button type="button" id="fxLigaMais" aria-label="Pôr uma etapa no meio">+</button><button type="button" id="fxLigaTirar" aria-label="Tirar a ligação">×</button></div><img id="fxAve" class="fx-ave" src="../../marca/oficial/rasante-simbolo-pequeno.svg" alt="" hidden></div>
+      <p id="fxVazio" class="fx-vazio" hidden>Toque no <b>+</b> da etapa para juntar a próxima, já ligada.</p>
+      <div id="fxComoFoi" class="fx-como" role="status" hidden></div>
+      <div class="fx-controles"><button type="button" id="fxMenos" aria-label="Afastar">−</button><span id="fxZoom">100%</span><button type="button" id="fxMais" aria-label="Aproximar">+</button><button type="button" id="fxTudo">Ver tudo</button><button type="button" id="fxArrumar">Arrumar</button></div><canvas id="fxMapa" class="fx-mapa" aria-hidden="true"></canvas>
+      <div id="fxEscolha" class="fx-escolha" role="dialog" aria-label="Escolher a etapa" hidden><input type="search" id="fxAcha" placeholder="Procurar etapa" aria-label="Procurar etapa" autocomplete="off"><div id="fxOpcoes"></div></div>
+      <div id="fxLado" class="fx-lado" role="region" aria-label="Configurar a etapa" hidden></div>
+    </div></div><datalist id="fxNomes"></datalist></section>
+<section id="rotinas" role="tabpanel" aria-label="Rotinas" hidden><header class="topo"><div><h1>Rotinas</h1><p>Diga só o nome, e ele abre tudo na ordem. Elas se montam sozinhas pelo que você usa.</p></div><button class="b" id="novaRotina">Nova rotina</button></header><div id="ideias"></div><div id="listaRotinas"></div></section>
+<section id="sites" role="tabpanel" aria-label="Sites" hidden><header class="topo"><div><h1>Sites</h1><p>Os que você mais usa já têm nome. Basta dizer «abre o» e o nome.</p></div><input type="search" id="achaSite" placeholder="Procurar" aria-label="Procurar site"></header><div id="listaSites"></div>
+  <form class="somar" id="somarSite"><h2>Dar nome a outro site</h2><div class="linha"><label>Nome que você fala<input type="text" id="sNome" maxlength="40" placeholder="admin" required></label><label>Endereço<input type="text" id="sUrl" maxlength="300" placeholder="admin.exemplo.com.br" required></label><button class="b2">Guardar</button></div><p class="erro" id="sErro" role="alert"></p></form></section>
+<section id="memoria" role="tabpanel" aria-label="Memória" hidden><header class="topo"><div><h1>Memória</h1><p>O que ele leva em conta em todo pedido. Estes recados vão junto com o pedido para a IA que você usa.</p></div></header><ul id="listaRecados" class="recados"></ul>
+  <form class="somar" id="somarRecado"><div class="linha"><label>Algo para ele lembrar sempre<input type="text" id="rTexto" maxlength="300" placeholder="Meu cadastro de clientes é o do Admin" required></label><button class="b2">Guardar</button></div></form>
+  <h2>Ensine falando</h2><ul class="exemplos"><li>«Lembra que eu prefiro respostas curtas»</li><li>«Cria a rotina reunião: abre o Meet e abre a agenda»</li><li>«Salva isso como rotina obra», depois de abrir algumas coisas</li><li>«Chama este site de central»</li><li>«Esquece a rotina bom dia»</li></ul></section>
+<section id="diario" role="tabpanel" aria-label="Diário" hidden><header class="topo"><div><h1>Diário</h1><p>O que você pediu e o que ele fez. Fica só neste computador, e o texto some em 14 dias. Para a agenda fica a contagem, sem o que foi dito.</p></div><input type="search" id="achaDiario" placeholder="Procurar" aria-label="Procurar no diário"></header><div id="lista"></div><div class="acoes"><button class="b2" id="apagar" hidden>Apagar tudo</button></div></section>
+<section id="ia" role="tabpanel" aria-label="Inteligência" hidden><header class="topo"><div><h1>Inteligência</h1><p>Comando simples ele faz na hora, sem IA. Para o resto, escolha quem pensa: a assinatura que você já tem, uma chave sua ou uma IA que roda aqui mesmo. A foto da sua tela vai só para quem você escolher.</p></div></header>
+  <div class="grupo"><h2>Em uso</h2><div id="iaAgora"></div><div class="o"><label for="trocar"><b>Se o limite acabar, passar para a próxima</b></label><input type="checkbox" id="trocar"><small id="trocarDiz"></small></div></div>
+  <div class="grupo" hidden><h2>Neste computador</h2><div id="iaAqui"></div></div><div class="grupo" hidden><h2>IA que roda aqui, de graça</h2><div id="iaLocal"></div></div><div class="grupo" hidden><h2>Com a sua chave</h2><div id="iaChave"></div></div>
+  <form class="somar" id="somarIA"><h2>Acrescentar outro provedor</h2><p class="d">Qualquer endereço compatível com a OpenAI: um serviço, um servidor seu, um computador da rede.</p><div class="linha"><label>Nome<input type="text" id="iaNome" maxlength="40" placeholder="Meu servidor" required></label><label>Endereço<input type="text" id="iaUrl" maxlength="300" placeholder="https://exemplo.com/v1" required></label><button class="b2">Acrescentar</button></div><p class="erro" id="iaErro" role="alert"></p></form>
+  <details class="grupo" hidden><summary>Outras que dá para ligar</summary><div id="iaFalta"></div></details>
+  <header class="topo uso-topo"><div><h2>Uso</h2><p id="usoSoma"></p></div><div class="troca" id="usoPeriodo" role="group" aria-label="Período"><button type="button" data-n="7">7 dias</button><button type="button" data-n="30">30 dias</button><button type="button" data-n="90">90 dias</button></div></header>
+  <p class="vazio" id="usoVazio" hidden>Nenhuma pergunta às IAs neste período. A conta começa agora e guarda só números.</p><div id="usoTem"><ul id="usoLegenda" class="legenda"></ul><div class="uso-grafico"><div id="usoGrafico"></div><div class="dica" id="usoDica" hidden></div></div>
+  <table class="tabela"><thead><tr><th scope="col">Modelo</th><th scope="col">Perguntas</th><th scope="col">Tempo médio</th><th scope="col">Tokens</th><th scope="col">Falhas</th></tr></thead><tbody id="usoTabela"></tbody></table></div></section>
+<section id="penas" role="tabpanel" aria-label="Penas" hidden><header class="topo"><div><h1>Penas</h1><p>Imagem e vídeo feitos por IA, criados na sua tela pela ave. Conversar continua de graça, com a sua IA.</p></div></header>
+  <div class="penas-cartao"><div class="penas-saldo"><span class="penas-icone"><svg aria-hidden="true"><use href="#i-penas"/></svg></span><div><b id="penasSaldo">—</b><span id="penasNome">Penas</span></div></div>
+    <div class="penas-lado"><p id="penasConta" class="d"></p><div class="acoes"><button type="button" class="b" id="penasComprar" aria-expanded="false" aria-controls="penasPacotes">Comprar Penas</button><button type="button" class="b2" id="penasO" aria-expanded="false" aria-controls="penasExplica">O que são Penas?</button></div></div></div>
+  <div class="penas-explica" id="penasExplica" hidden><p>As Penas pagam o que a ave cria por você: <b>imagem</b> e <b>vídeo</b>. Antes de criar ela separa as Penas; se der errado, todas voltam. Cada criação mostra quanto gastou.</p><p>Conversar com o Rasante, abrir, clicar, procurar e resumir não gastam Penas: usam a sua assinatura (Claude, ChatGPT), a sua chave ou uma IA deste computador.</p></div>
+  <div class="penas-pacotes" id="penasPacotes" hidden><button type="button" class="pacote" data-p="100"><b>100</b><span>Penas</span><small>R$ 10</small><i>Comprar</i></button><button type="button" class="pacote destaque" data-p="300"><b>300</b><span>Penas</span><small>R$ 27 · 10% a menos</small><i>Comprar</i></button><button type="button" class="pacote" data-p="1000"><b>1.000</b><span>Penas</span><small>R$ 80 · 20% a menos</small><i>Comprar</i></button><p class="d" id="penasCompra" role="status">Pix, cartão ou boleto, pela página segura do Asaas. As Penas entram assim que o pagamento cair.</p></div>
+  <h2>Criar agora</h2>
+  <form class="penas-criar" id="penasCriar"><label for="penasTexto" class="so-leitor">O que criar</label><textarea id="penasTexto" rows="3" maxlength="600" placeholder="Uma ave planando sobre Belo Horizonte ao entardecer, ilustração colorida"></textarea>
+    <div class="penas-linha"><div class="troca" id="penasFormato" role="radiogroup" aria-label="Formato"><button type="button" role="radio" data-f="" aria-checked="true">Horizontal</button><button type="button" role="radio" data-f="vertical" aria-checked="false">Story</button><button type="button" role="radio" data-f="quadrada" aria-checked="false">Quadrada</button></div>
+    <div class="acoes"><button class="b" id="criarImagem">Criar imagem <small>5 Penas</small></button><button type="button" class="b2" id="criarVideo">Criar vídeo <small>48 Penas</small></button></div></div>
+    <p class="d" id="penasDiz" role="status">Ou fale: «Rasante, cria uma imagem de…». A ave rabisca na tela enquanto ela fica pronta.</p></form>
+  <div class="penas-titulo"><h2>Suas criações</h2><button type="button" class="t" id="penasPasta">Abrir a pasta</button></div><div id="criacoes" class="criacoes"></div>
+  <h2>Quanto custa</h2><div class="precos"><div><b>Imagem</b><span>5 Penas</span><small>uns R$ 0,50 · pronta em uns 10 s</small></div><div><b>Vídeo de 8 s, com som</b><span>48 Penas</span><small>uns R$ 4,80 · uns 2 minutos</small></div><div><b>Conversar e fazer</b><span>grátis</span><small>com a sua assinatura ou a sua chave</small></div></div>
+  <h2>Extrato</h2><ul id="penasExtrato" class="extrato"></ul>
+</section>
+<section id="voz" role="tabpanel" aria-label="Voz" hidden><header class="topo"><div><h1>Voz</h1></div></header>
+  <h2 class="colado">A sua voz</h2><p class="d">Com ela, o Rasante obedece a você e ignora a TV e quem está por perto. A ave aparece na tela, diz uma frase, você repete, e ela passa para a próxima. São seis, sem pressa.</p><p id="minhaVozDiz" class="situacao-voz" role="status"></p>
+  <div class="acoes"><button class="b" id="gravarVoz">Ensinar a minha voz</button><button class="b2" id="esquecer" hidden>Esquecer a minha voz</button></div>
+  <div class="o espaco"><label for="so_eu"><b>Obedecer só à minha voz</b></label><input type="checkbox" id="so_eu"><small>Vale depois de ensinar a voz. Palavra solta é curta demais para conferir, e ele ouve. Mandar parar vale sempre, de quem for. O som da leitura não fica guardado.</small></div>
+  <h2>A voz do Rasante</h2><div class="o"><label for="falarVoz"><b>Responder falando</b></label><input type="checkbox" id="falarVoz"><small>Ele diz o que fez e lê as respostas com a voz marcada abaixo. Escolher uma voz já liga. Também por voz: «liga a sua voz», «só escreve».</small></div><p class="d">Toque numa voz para ouvir. A marcada é a dele.</p><div id="vozesLista" class="vozes" role="radiogroup" aria-label="A voz do Rasante"></div><p id="vozesDiz" class="porque" role="status"></p>
+  <div class="q"><label for="voz_rapidez">Velocidade da fala</label><div class="r"><span>Calma</span><input type="range" id="voz_rapidez" min="0.6" max="2" step="0.1"><span>Rápida</span></div></div>
+  <h2>Outras vozes</h2><div id="vozesMais"></div></section>
+<section id="ajustes" role="tabpanel" aria-label="Ajustes" hidden><header class="topo"><div><h1>Ajustes</h1></div></header>
+  <h2>Abrir</h2>
+  <div class="o"><label for="chamar"><b>Abrir pela voz</b></label><input type="checkbox" id="chamar"><small>Diga «Rasante, ativar». O microfone fica ligado esperando essa frase, e o som não sai deste computador.</small></div>
+  <div class="q"><b class="q-nome">Abrir pelo teclado</b><div id="atalhoCampo"></div></div>
+  <h2>Modo de voz</h2>
+  <div class="o"><label for="falar"><b>Respostas faladas</b></label><input type="checkbox" id="falar"><small>Depois de cada ação ele diz o que fez: «Abri o Opera para você. Qual é o próximo passo?». Também lê as respostas e faz as perguntas em voz alta. <button type="button" class="t" id="irVoz">Escolher a voz</button></small></div>
+  <div class="o"><label for="acessivel"><b>Usar sem olhar para a tela</b></label><input type="checkbox" id="acessivel"><small>Ele fala também o que só mexe na tela, lê o texto inteiro dos cartões e diz em voz alta o nome do botão em que você está neste painel. Liga as respostas faladas.</small></div>
+  <div id="pendentes"></div>
+  <h2>Aprender sozinho</h2>
+  <div class="o"><label for="aprender"><b>Montar rotinas e sites pelo que eu uso</b></label><input type="checkbox" id="aprender"><small>Ele olha o endereço, o título e a hora das páginas no histórico do navegador, só neste computador. Banco, página de senha e janela anônima ficam de fora.</small></div>
+  <div class="o"><label for="diario2"><b>Guardar o diário de uso</b></label><input type="checkbox" id="diario2"><small>O que você pediu e o que ele fez, só neste computador. Some sozinho em 14 dias.</small></div>
+  <h2>O que aparece na tela</h2>
+  <div class="q"><label for="veu">Luz colorida em volta da tela, enquanto ele ouve</label><div class="r"><span>Sem luz</span><input type="range" id="veu" min="0" max="1.6" step="0.1"><span>Forte</span></div></div>
+  <div class="q"><label for="velocidade">Velocidade do passarinho que leva o mouse</label><div class="r"><span>Calmo</span><input type="range" id="velocidade" min="0.5" max="2.5" step="0.1"><span>Rápido</span></div></div>
+  <div class="o"><label for="legenda"><b>Escrever na tela o que eu falo</b></label><input type="checkbox" id="legenda"></div>
+  <div class="o"><label for="gravar"><b>Aparecer quando eu gravo a tela</b></label><input type="checkbox" id="gravar"><small>Desligado, ele some de gravações e de fotos da tela. Para mostrar num vídeo, ligue e grave a tela inteira.</small></div>
+  <h2>Computador</h2>
+  <div class="o"><label for="pronto"><b>Ficar sempre pronto</b></label><input type="checkbox" id="pronto"><small>Abre na hora e usa cerca de 1 GB de memória. A abertura pela voz e as rotinas com hora marcada precisam disto ligado.</small></div>
+  <div class="o"><label for="aberturaLigada"><b>Animação ao abrir o painel</b></label><input type="checkbox" id="aberturaLigada"><small>Uma vez a cada tanto, não em toda abertura. <button type="button" class="t" id="verAbertura">Ver agora</button></small></div>
+</section>
+<section id="passeio" role="tabpanel" aria-label="Como usar" hidden><div class="convite colado"><div><h2>A ave te mostra</h2><p>Ela voa para a sua tela, conversa com você e deixa voz, inteligência, atalho e agenda prontos.</p></div><div class="sim"><button type="button" class="b" id="chamarAve">Conversar com a ave</button></div></div><div class="pontos"></div><div class="passo"></div><div class="acoes"><button class="b2" id="antes">Voltar</button><button class="b" id="depois">Próximo</button></div></section>
+</main>
+<output id="aviso" class="aviso" role="status"></output>
+<dialog id="editar"><form method="dialog"><header><h2 id="eTitulo">Nova rotina</h2><button class="x" value="nao" aria-label="Fechar" formnovalidate><svg><use href="#i-fechar"/></svg></button></header>
+  <label>Nome que você fala<input type="text" id="eNome" maxlength="40" placeholder="bom dia"></label>
+  <span class="rotulo">O que ele abre, nesta ordem</span><ol id="ePassos" class="e-passos"></ol>
+  <div class="linha"><label>Juntar site, programa ou pedido<input type="text" id="ePasso" list="eLista" maxlength="120" placeholder="Gmail"></label><button type="button" class="b2" id="eSomar">Juntar</button></div><datalist id="eLista"></datalist>
+  <p class="erro" id="eErro" role="alert"></p>
+  <div class="acoes"><button class="b" id="eGuardar" type="button">Guardar rotina</button><button class="b2" value="nao" formnovalidate>Cancelar</button></div></form></dialog>
+<dialog id="agJanela"><form method="dialog"><header><h2 id="agTitulo">Marcar</h2><button class="x" value="nao" aria-label="Fechar" formnovalidate><svg><use href="#i-fechar"/></svg></button></header>
+  <div class="troca" id="agModo" role="group" aria-label="O que fazer"><button type="button" data-m="texto">Escrever o pedido</button><button type="button" data-m="fluxo">Usar um fluxo</button></div>
+  <div id="agTextoC"><label for="agTexto">O que ele deve fazer</label><textarea id="agTexto" maxlength="2000" rows="4" placeholder="Colete as notícias destes sites e gere um resumo: g1.globo.com e bbc.com/portuguese"></textarea></div>
+  <div id="agFluxoC" hidden><label for="agFluxo">Qual fluxo ou rotina</label><select id="agFluxo"></select></div>
+  <div class="ag-campos"><label>Dia<input type="date" id="agData"></label><label>Hora<input type="time" id="agHora"></label><label>Repetir<select id="agRepete"><option value="nao">Só nesse dia</option><option value="dias">Todo dia</option><option value="uteis">De segunda a sexta</option><option value="semana">Toda semana</option><option value="mes">Todo mês</option></select></label></div>
+  <p id="agDiz" class="ag-diz" role="status"></p><label for="agNome">Nome na agenda (se quiser)</label><input type="text" id="agNome" maxlength="80" autocomplete="off">
+  <div class="o" id="agLigadoC" hidden><label for="agLigado"><b>Ligado</b></label><input type="checkbox" id="agLigado" checked></div><div id="agHistoria" class="ag-historia" hidden></div><p class="erro" id="agErro" role="alert"></p>
+  <div class="acoes"><button class="b" type="button" id="agGuardar">Guardar</button><button class="b2" type="button" id="agAgora">Fazer agora</button><button class="t" type="button" id="agTirar">Tirar da agenda</button></div></form></dialog>
+<dialog id="resultado"><form method="dialog"><header><h2>O resultado</h2><button class="x" value="nao" aria-label="Fechar"><svg><use href="#i-fechar"/></svg></button></header><div id="resTexto" class="res-texto" tabindex="0"></div><div class="acoes"><button class="b" type="button" id="resCopiar">Copiar</button><button class="b2" value="nao">Fechar</button></div></form></dialog>
+<dialog id="chaveJanela"><form method="dialog"><header><h2 id="chaveTitulo">Chave</h2><button class="x" value="nao" aria-label="Fechar" formnovalidate><svg><use href="#i-fechar"/></svg></button></header>
+  <label>Cole a chave aqui<input type="password" id="chaveValor" autocomplete="off" spellcheck="false" maxlength="400"></label><p class="d">Ela fica trancada pelo sistema, só neste computador, e só vai para esse provedor. <button type="button" class="t" id="chaveOnde">Onde pego a chave?</button></p><p class="erro" id="chaveErro" role="alert"></p>
+  <div class="acoes"><button class="b" id="chaveGuardar" type="button">Guardar chave</button><button class="b2" value="nao" formnovalidate>Cancelar</button><button class="t" id="chaveTirar" type="button" hidden>Apagar a chave guardada</button></div></form></dialog>
+<canvas id="abertura" class="abertura" aria-hidden="true"></canvas>
+<script src="base.js"></script><script src="teclas.js"></script><script src="configurar.js"></script><script src="painel-atalho.js"></script><script src="agenda.js"></script><script src="painel-agenda.js"></script><script src="painel-fluxo.js"></script><script src="fluxo-tipos.js"></script><script src="painel-fluxos.js"></script><script src="painel-marcar.js"></script><script src="painel-ia.js"></script><script src="escolher.js"></script><script src="tocador.js"></script><script src="painel-voz.js"></script><script src="painel-penas.js"></script><script src="licencas.js"></script><script src="palavra.js"></script><script src="abertura.js"></script></body></html>

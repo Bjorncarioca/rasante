@@ -1,0 +1,887 @@
+"""O motor: liga o ouvido, a tela, a IA e a camada que se vê. A casca (Electron) abre este programa e fala com ele por uma porta desta máquina (`canal.py`).   python -m rasante.motor"""
+import base64, ctypes, json, os, queue, re, sys, threading, time, traceback
+from pathlib import Path
+from . import abertos, aprender, comandos, convivio, fala, fluxos, idioma, penas, provedores, reflexos, travas
+from .caderno import Diario, Habitos, _gravar, _ler
+from .canal import Canal
+
+FONE = re.compile(r"hands-?free|\bag audio|airpods|\bbuds\b|bluetooth|^(?:headset|fones? de ouvido)\b", re.I)      # ouvir o tempo todo por um fone sem fio derruba o som dele para qualidade de telefone
+SEM_TITULO = re.compile(r"\b(?:login|entrar|fazer login|sign in|log in|carregando|loading|nova aba|new tab|nova guia|inicio rapido|erro|error|sem titulo|untitled)\b|https?:|^$")
+CASA = re.compile(r"(?:localhost|127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)")
+PROGRAMA = {"winword": "Word", "excel": "Excel", "powerpnt": "PowerPoint", "explorer": "Arquivos do computador", "notepad": "Bloco de Notas", "calculatorapp": "Calculadora", "applicationframehost": "Programa do Windows", "code": "VS Code", "acad": "AutoCAD", "sketchup": "SketchUp", "acrobat": "Acrobat", "opera": "Opera", "chrome": "Chrome", "msedge": "Edge", "photoshop": "Photoshop", "lumion": "Lumion", "whatsapp.root": "WhatsApp"}
+ESTADOS = {"pensando": "pensando", "pergunta": "perguntando", "pausado": "pausado", "retomou": "ouvindo", "cancelou": "ouvindo", "ignorou": "ouvindo"}
+
+
+NO_MAC = """
+- Este computador é um Mac. Escreva as teclas do mesmo jeito («tecla Ctrl+C», «tecla Ctrl+L»): o programa troca por Command sozinho. O menu do programa fica no alto da tela, não na janela. «abrir» usa o nome do aplicativo (Safari, Notas, Mail, Ajustes do Sistema)."""
+
+
+def telas():
+    from . import telas_windows
+    return telas_windows
+
+
+class Motor:
+    """Um por processo. As peças pesadas (modelo de voz e sessão da IA) ficam quentes entre uma abertura e outra; o microfone só fica ligado com o Rasante aberto."""
+
+    protegida = "Uma janela protegida do Windows está na frente. Quando ela sair, me peça de novo."
+    feitos, dito_no_cartao, vez_fala, quer_cad = (), "", 0, None      # o que se fez desde a última fala, para contar em voz alta
+    instrucoes = None                                         # o celular fala de toque e de aplicativo, não de mouse e de janela
+
+    def __init__(self, porta, senha):
+        self.cfg, self.sair, self.aberto, self.cancelar = {}, threading.Event(), threading.Event(), threading.Event()
+        self.digitadas, self.ouvido, self.cerebro, self.tela, self.com_ia, self.voo = queue.Queue(), None, None, None, "", None
+        self.programas, self.tempos = reflexos.Programas(), []
+        self.diario, self.habitos, self.dono, self.chamado, self.junto, self._tentou, self.rotinas, self.vez = Diario(), Habitos(), None, None, "", 0.0, {}, 0; self.saber, self.abriu, self._olhando = aprender.Saber(), [], threading.Lock(); self.uso, self.limites, self.vistos = provedores.Uso(), {}, {}      # `junto`: o pedido que veio na mesma frase do «Rasante, ativar»
+        self.estado, self.quente, self.desenhou = ("ouvindo", 0.0), False, False; self.ultima = time.time(); self.boca = fala.Boca(lambda tipo, **k: self.canal.enviar(tipo, **k), lambda: self.cfg); self.canal = Canal(porta, senha, self._recado)
+
+    # ── o que a camada manda ──
+    def _recado(self, m):
+        t = m.get("tipo")
+        if t == "config":
+            velho, self.cfg = self.cfg, m; pasta = m.get("pasta") or ""
+            if pasta != (velho.get("pasta") or ""):
+                self.saber = aprender.Saber(pasta); self.uso = provedores.Uso(os.path.join(pasta, "uso.json") if pasta else ""); self.vistos = _ler(os.path.join(pasta, "limites.json")) if pasta else {}; self.limites = {i: j for i in self.vistos if (j := self._ainda_vale(i))}
+            self._juntar()
+            if pasta and (velho.get("pasta"), velho.get("diario")) != (pasta, m.get("diario")):
+                self.diario = Diario(os.path.join(pasta, "diario") if m.get("diario") else ""); self.habitos = Habitos(os.path.join(pasta, "habitos.json"))
+            if m.get("aprender"):
+                threading.Thread(target=self._aprender, daemon=True).start()
+            elif velho.get("aprender"):                        # ela desligou: some o que veio do uso
+                self.saber.apagar_uso(); self._juntar(); self.canal.enviar("aprendido")
+            if not m.get("chamar"):
+                threading.Thread(target=self._calar, daemon=True).start()
+            if self.tela:
+                self.tela.velocidade = m.get("velocidade", 1)
+            if m.get("pronto") and not self.quente:            # o modelo de voz já fica carregado: ela aperta o atalho e fala
+                self.quente = True; threading.Thread(target=self._esquentar, daemon=True).start()
+        elif t == "abrir":
+            self.vez += 1; self.aberto.set()
+        elif t == "fechar":
+            self.aberto.clear()
+        elif t == "sair":
+            self.aberto.clear(); self.sair.set()
+        elif t == "escondida":                                 # a camada saiu da captura: pode fotografar
+            if self.tela:
+                self.tela.escondida.set()
+        elif t == "cadastro":
+            threading.Thread(target=self._cadastrar, args=(m,), daemon=True).start()
+        elif t == "cadastro-acao":                             # no meio da leitura: repetir, voltar, parar
+            self.quer_cad and self.quer_cad.put((str(m.get("q")), m.get("i")))
+        elif t == "dizer":                                     # o painel fala: prévia de voz, chegada, leitura de tela
+            self.boca.dizer(m.get("texto"), str(m.get("onde") or "painel"), str(m.get("voz") or ""), float(m.get("rapidez") or 0))
+        elif t == "calar":
+            self.boca.calar()
+        elif t == "tocou":
+            self.boca.tocou(m.get("id"))
+        elif t == "chegada":                                   # a ave está conversando com ela na tela: ninguém mais escuta o nome
+            self.em_chegada = bool(m.get("aberta")); self.opcoes = self.opcoes and self.em_chegada; self._calar() if self.em_chegada else self.boca.calar()
+        elif t == "opcoes":                                    # ela pode escolher falando
+            self.opcoes = bool(m.get("ligar")); self.nomes_opcoes = [str(x)[:60] for x in m.get("nomes") or ()][:20]; self.opcoes and threading.Thread(target=self._ouvir_opcoes, daemon=True).start()
+        elif t == "livre":                                     # dá para um compromisso começar, ou ela está apresentando, num jogo, num filme?
+            self.canal.enviar("livre", sim=not convivio.tela_cheia())
+        elif t == "fluxo":                                     # executar um fluxo do painel ou da agenda
+            threading.Thread(target=self._rodar_fluxo, args=(m,), daemon=True).start()
+        elif t == "parar-fluxo":
+            self.corrida and self.corrida.para.set(); self.cancelar.set()
+        elif t == "vozes":
+            threading.Thread(target=lambda: self.canal.enviar("vozes", **self.boca.lista()), daemon=True).start()
+        elif t == "baixar-voz":
+            threading.Thread(target=lambda: (self.boca.baixar(lambda p, porque: self.canal.enviar("baixando-voz", andou=p, porque=porque)), self.canal.enviar("vozes", **self.boca.lista())), daemon=True).start()
+        elif t == "parar-baixa":
+            self.boca._parar = True
+        elif t == "apagar-diario":                             # ela apagou nos ajustes: o que está na memória também vai
+            self.diario.aberto = None; self.habitos.apagar(); self.saber.d["ideias"] = []; self.saber.gravar(); self.canal.enviar("aprendido")
+        elif t == "posso":                                     # chegou a hora de uma rotina: ela ainda existe, e a pessoa não está apresentando nem num jogo?
+            n = str(m.get("nome") or ""); existe = " ".join(re.findall(r"[a-z0-9]+", travas.liso(n))) in self.rotinas
+            self.canal.enviar("sem-rotina", nome=n) if not existe else self.canal.enviar("posso", nome=n, sim=not convivio.tela_cheia())
+        elif t == "provedores":                                # o painel quer saber quem está ligado e quanto resta
+            threading.Thread(target=provedores.olhar_todos, args=(self.cfg, self._provedor, m.get("quais")), daemon=True).start()
+        elif t == "provar":
+            threading.Thread(target=lambda: self.canal.enviar("provado", **provedores.provar({**self.cfg, "modelos": {**(self.cfg.get("modelos") or {}), **({str(m.get("id")): str(m["modelo"])} if m.get("modelo") else {})}}, str(m.get("id")), self.uso.contar, ao_limite=self._limite)), daemon=True).start()
+        elif t == "apagar-uso":
+            self.uso.apagar()
+        elif t == "aprender":                                  # o painel pediu para olhar de novo, agora
+            threading.Thread(target=self._aprender, args=(True,), daemon=True).start()
+        elif t == "esquecer-voz":
+            self._dono().perfil = None; self._dono().arquivo and self._dono().arquivo.unlink(missing_ok=True)
+        elif t == "acao":
+            a = str(m.get("acao", "")); self.ultima = time.time()
+            if a == "parar":
+                self.boca.calar(); self.cancelar.set(); self.corrida and self.corrida.para.set()
+            elif a in ("pode", "nao"):
+                self.digitadas.put("pode" if a == "pode" else "não")
+            elif a.startswith("rotina:"):
+                if p := self.rotinas.get(" ".join(re.findall(r"[a-z0-9]+", travas.liso(a[7:])))):
+                    self.digitadas.put(p)
+                else:
+                    self.canal.enviar("sem-rotina", nome=a[7:])
+            elif a.startswith("pedido:") and travas.mandou_sair(a[7:]):      # «Rasante, parar», digitado, vale como falado
+                self._ouviu(a[7:], True)
+            elif a.startswith("pedido:") and a[7:].strip():
+                self.digitadas.put(a[7:].strip())
+            elif a == "folha-fechada" and self.voo:            # ela fechou o cartão: «copia» volta a ser o que está selecionado
+                self.voo.escrito = ""
+
+    def _esquentar(self):
+        try:
+            from . import ouvidos, telas_windows               # noqa: F401  (só o carregar já demora)
+            ouvidos.Fala.carregar(); self._voz_pronta()
+        except Exception as x:                                 # sem o modelo, quem conta à pessoa é o `voar`
+            print("esquentar:", type(x).__name__, file=sys.stderr)
+
+    # ── de quem é a voz ──
+    def _dono(self):
+        from .vozes import Dono
+        arq = os.path.join(self.cfg.get("pasta") or "", "voz.json") if self.cfg.get("pasta") else ""
+        if self.dono is None or str(self.dono.arquivo or "") != str(arq):
+            self.dono = Dono(arq)
+        return self.dono
+
+    def _voz_pronta(self):
+        """Abre já o modelo que reconhece a voz dela: a primeira frase não pode passar porque ele ainda estava abrindo (0,3 s)."""
+        if self._dono().perfil is not None:
+            import numpy as np
+            self._dono().assinatura(np.zeros(16000, np.float32))
+
+    def _outra(self):
+        """Quem confere se a frase é de outra pessoa, ou None: sem cadastro, ou com a opção desligada, ele ouve todo mundo."""
+        d = self._quem(); return d.outra if d else None
+
+    def _quem(self):
+        """A voz cadastrada, no microfone de agora; None: sem cadastro, ou com a opção desligada."""
+        from . import microfone
+        d = self._dono() if self.cfg.get("so_eu", True) else None
+        if not d or d.perfil is None:
+            return None
+        d.mic = self.cfg.get("microfone") or microfone.padrao(); return d
+
+    FRASES = ("O céu amanheceu azul em cima da serra, e o café já está na mesa.", "Ontem choveu a tarde inteira, mas a obra não parou por causa disso.", "Esta é a minha voz, e é com ela que eu trabalho todos os dias.")
+    CAPTEI, LEMBRA = ("Captei.", "Muito bem.", "Ótimo.", "Essa ficou boa.", "Perfeito."), 14      # segundos calada até ele lembrar que está ouvindo
+
+    def _cadastrar(self, m=None):
+        """A coleta guiada: a ave diz a frase, ela repete, a ave confirma e passa à próxima. Sem pressa: quem demora não perde o que já leu. O som fica só na memória, até acabar."""
+        from . import microfone
+        from .medidor import Medidor
+        from .ouvidos import Corte
+        from .vozes import Gente
+        m = m or {}; textos = [str(f)[:200] for f in m.get("frases") or self.FRASES][:12]; n = len(textos); e = lambda **k: self.canal.enviar("cadastro", total=n, **k); mic = None
+        if self.aberto.is_set():                               # aberto, ele obedeceria às frases lidas
+            e(fase="erro", texto="Feche o Rasante primeiro: diga «Rasante, parar»."); return
+        if getattr(self, "gravando_voz", False):               # dois cliques no botão não ligam dois microfones
+            return
+        self.gravando_voz, self.quer_cad = True, queue.Queue(); self._calar(); guardadas = getattr(self, "_lidas", {}) if m.get("continuar") else {}; sons = [guardadas.get(f) for f in textos]; dizer = bool(m.get("falar", True)); pedidas = [i for i in m.get("so") or () if 0 <= i < n]
+
+        def quer():
+            try:
+                return self.quer_cad.get_nowait()
+            except queue.Empty:
+                return "fechou" if self.aberto.is_set() or self.sair.is_set() else None, None
+
+        def falar(texto):
+            """Diz e espera acabar, jogando fora o que o microfone ouviu dele. Devolve o que ela apertou no meio."""
+            if not dizer:
+                return None, None
+            k = self.boca.dizer(texto, "painel"); fim = time.time() + 40
+            while not self.boca.espere(k, 0) and time.time() < fim:
+                mic.ler(); q = quer()
+                if q[0]:
+                    self.boca.calar(); return q
+            while self.boca.falando() and time.time() < fim:   # o eco da sala
+                mic.ler()
+            return None, None
+        try:
+            mic = microfone.Microfone(self.cfg.get("microfone") or ""); mic.iniciar(); medidor, i, fala_, vistas = Medidor(), pedidas[0] if pedidas else next((k for k, x in enumerate(sons) if x is None), 0), True, 0
+            while True:
+                if i >= n:
+                    falta = [k for k, x in enumerate(sons) if x is None]
+                    if falta:
+                        i = falta[0]; continue
+                    e(fase="aprendendo", i=n); self._lidas = dict(zip(textos, sons)); nao = self._dono().cadastrar(sons)
+                    if nao and vistas < 2 and (pior := self._destoa(sons)) is not None:      # uma só saiu diferente: repete essa, não tudo
+                        vistas += 1; i, sons[pior] = pior, None; e(fase="de-novo", i=pior, texto="Uma das frases saiu diferente das outras. Vamos repetir só ela."); falar("Uma das frases saiu diferente das outras. Vamos repetir só ela."); continue
+                    e(fase="erro" if nao else "pronto", i=n, texto=nao or ""); falar(nao or "Pronto: aprendi a sua voz."); self._lidas = {}; return
+                q, j = None, None
+                if fala_:
+                    e(fase="dizendo", i=i, texto=textos[i]); q, j = falar(textos[i])
+                corte, quieta, lembrou, r = Corte(700, Gente()), time.time(), 0, None
+                if not q:
+                    e(fase="ouvindo", i=i, texto=textos[i])
+                while not q and r is None:
+                    b = mic.ler(); q, j = quer()
+                    if b is None or not len(b):
+                        continue
+                    for v in medidor.medir(b):
+                        self.canal.enviar("nivel", **v)
+                    x = corte.alimentar(b)
+                    if isinstance(x, str) and x != "nada":
+                        quieta = time.time()
+                    if x is not None and not isinstance(x, str):
+                        r = x
+                    elif time.time() - quieta > self.LEMBRA:
+                        lembrou += 1; quieta = time.time()
+                        if lembrou > 3:                        # foi embora: solta o microfone, e o que já leu fica guardado
+                            self._lidas = {t: s for t, s in zip(textos, sons) if s is not None}; e(fase="parado", i=i, texto="Parei de ouvir. Quando quiser, continue de onde parou."); falar("Parei de ouvir. Quando quiser, continue de onde parou."); return
+                        e(fase="espera", i=i, texto="Estou ouvindo. Leia quando quiser."); q, j = falar("Estou ouvindo. Leia quando quiser."); q or e(fase="ouvindo", i=i, texto=textos[i])
+                if q in ("parar", "fechou"):
+                    self._lidas = {t: s for t, s in zip(textos, sons) if s is not None}; e(fase="parado", i=i, texto="Parei. O que você já leu está guardado."); return
+                if q:                                          # repetir esta, ir para outra, ou só ouvir a frase de novo
+                    i = j if isinstance(j, int) and 0 <= j < n else i; fala_ = q != "sem-fala"; sons[i] = None if q == "repetir" else sons[i]; continue
+                e(fase="conferindo", i=i); porque = self._amostra_ruim(r, textos[i], [s for k, s in enumerate(sons) if s is not None and k != i])
+                if porque:
+                    e(fase="de-novo", i=i, texto=porque); falar(porque); fala_ = "palavras" in porque; continue
+                sons[i] = r; e(fase="captei", i=i); falar(self.CAPTEI[i % len(self.CAPTEI)]); i = n if pedidas and i == pedidas[-1] else next((k for k in range(i + 1, n) if sons[k] is None), n); fala_ = True
+        except OSError as x:
+            print("cadastro:", x, file=sys.stderr); e(fase="erro", texto="Não consegui ligar o microfone. Veja se ele está ligado e liberado para o Rasante."); dizer and self.boca.dizer("Não consegui ligar o microfone. Veja se ele está ligado e liberado para o Rasante.", "painel")
+        finally:
+            self.gravando_voz = False
+            if mic:
+                mic.encerrar()
+
+    em_chegada = opcoes = ouvindo_opcoes = False
+    nomes_opcoes = ()
+
+    def _pelo_som(self):
+        """Qual das opções da tela o som é, com certeza: «Claude» sai escrito «Cloud». O palpite fraco não serve: «Gemini» lembrava «Sim», e «sim» escolhe (medido em 17/12/2026)."""
+        from .ouvidos import Fala
+        if not self.nomes_opcoes:
+            return {}
+        try:
+            return {"parece": Fala.comando([*self.nomes_opcoes, "Sim", "Não", "Voltar", "Repetir", "Agora não"])[0] or ""}
+        except Exception as x:                                 # a dica é um bônus: sem ela, vale o texto
+            print("som:", type(x).__name__, x, file=sys.stderr); return {}
+    corrida, cartao_fluxo = None, ""
+
+    # ── fluxos ──
+    def _rodar_fluxo(self, m):
+        """Um por vez. Conta cada etapa ao painel e, no fim, o resultado."""
+        f = m.get("fluxo") or {}; conta = lambda **k: self.canal.enviar("fluxo", id=str(f.get("id") or ""), corrida=m.get("corrida"), **k)
+        if self.corrida:
+            conta(fim="ocupado", texto="Já estou fazendo outro fluxo. Espere ele acabar."); return
+        c = self.corrida = fluxos.Corrida(self, f, str(m.get("quem") or "")); self.ultima = time.time()
+        try:
+            fim, texto = c.rodar(lambda no, estado, texto, ms: conta(no=no, estado=estado, texto=texto, ms=ms))
+        except Exception as x:                                 # o fluxo quebra, o motor não
+            traceback.print_exc(file=sys.stderr); fim, texto = "falhou", f"algo deu errado ({type(x).__name__})"
+        self.corrida = None; nome = travas.nome(f.get("nome") or "fluxo", 60); conta(fim=fim, texto=str(texto)[:6000], abriu=c.abriu, mostrou=bool(c.mostrou))
+        if c.abriu and self.aberto.is_set():
+            self._estado("pronto" if fim == "feito" else "ouvindo", "")
+            if fim == "falhou":
+                self._responder(f"O fluxo «{nome}» parou: {texto}.")
+            elif fim == "feito":
+                self._dizer(f"Terminei o fluxo {nome}.")
+
+    def _passo_do_fluxo(self, texto, aberto):
+        if aberto:
+            self._estado("agindo", texto)
+        self.ultima = time.time()
+
+
+    def _ouvir_opcoes(self):
+        """Com opções na tela da chegada, o que ela diz vira texto, e a tela vê qual opção é. Nada disso é pedido nem vai para a IA."""
+        from . import microfone
+        from .medidor import Medidor
+        from .ouvidos import Corte, Fala
+        from .vozes import Gente
+        if self.ouvindo_opcoes:
+            return
+        self.ouvindo_opcoes = True; mic = por_cima = None
+        try:
+            while self.opcoes and not self.sair.is_set() and not self.aberto.is_set():
+                if getattr(self, "gravando_voz", False):       # a coleta está com o microfone
+                    if mic:
+                        mic.encerrar(); mic = None
+                    time.sleep(.1); continue
+                if mic is None:
+                    mic = microfone.Microfone(self.cfg.get("microfone") or ""); mic.iniciar(); corte, medidor = Corte(450, Gente()), Medidor()
+                b = mic.ler()
+                if b is None or not len(b):
+                    continue
+                if self.boca.falando():                        # não se ouve a si mesmo; mas, conhecendo a voz dela, ela pode falar por cima
+                    d = self._quem(); por_cima = por_cima or d and fala.PorCima(d.nota, Gente(), self.boca.calar); corte = Corte(450, Gente()) if corte.n else corte
+                    if por_cima and (dito := por_cima(b)) is not None:
+                        [corte.alimentar(dito[i:i + 320]) for i in range(0, len(dito) - 319, 320)]
+                    continue
+                for v in medidor.medir(b):
+                    self.canal.enviar("nivel", **v)
+                r = corte.alimentar(b)
+                if r is not None and not isinstance(r, str) and not ((q := self._quem()) and q.outra(r)) and (dito := Fala.escrever(r)):
+                    self.canal.enviar("dito", texto=dito, **self._pelo_som())
+        except OSError as x:
+            print("opções:", x, file=sys.stderr); self.canal.enviar("dito", texto="", sem_microfone=True)
+        finally:
+            self.ouvindo_opcoes = False
+            if mic:
+                mic.encerrar()
+
+    def _amostra_ruim(self, som, texto, outras):
+        """None: serve. Senão, o que dizer a ela: curta, baixa, outras palavras, ou outra pessoa."""
+        import numpy as np
+        from .ouvidos import Fala
+        from .vozes import aparar
+        x = aparar(som); pal = lambda t: set(re.findall(r"[a-z]{3,}", travas.liso(t)))
+        if len(x) < 1.2 * 16000:
+            return "Ouvi pouco. Leia a frase inteira, sem pressa."
+        if 20 * np.log10(max(float(np.sqrt(np.mean(x * x))), 1e-6)) < -48:
+            return "Sua voz chegou baixinha. Chegue mais perto do microfone."
+        if len(pal(Fala.escrever(som)) & pal(texto)) < .4 * len(pal(texto)):
+            return "Ouvi outras palavras. Escute a frase e repita."
+        if outras:
+            d = self._dono(); v = [d.assinatura(aparar(o)) for o in outras]; s = sum(v); s = s / np.linalg.norm(s)
+            if float(d.assinatura(x) @ s) < .33:
+                return "Parece outra voz. Leia você, sem ninguém falando por perto."
+        return None
+
+    def _destoa(self, sons):
+        """Qual leitura é a menos parecida com as outras, se só uma destoa."""
+        import numpy as np
+        from .vozes import aparar
+        d = self._dono(); v = [d.assinatura(aparar(x)) for x in sons]; s = sum(v); notas = [float(x @ ((s - x) / np.linalg.norm(s - x))) for x in v]; return int(np.argmin(notas)) if len(sons) > 2 else None
+
+    # ── fechado, escuta só o próprio nome ──
+    def _calar(self):
+        c, self.chamado = self.chamado, None
+        if c:
+            c.parar()
+
+    def _escutar_nome(self):
+        """Liga a escuta do «Rasante, ativar» se a pessoa quer, o modelo já está de pé e ela está por perto."""
+        from . import chamado, microfone, ouvidos, vozes
+        c = self.chamado
+        if not self.cfg.get("chamar") or self.em_chegada or getattr(self, "gravando_voz", False) or ouvidos.Fala._m is None or c and not c.acabou.is_set() or time.time() - self._tentou < 2 or chamado.largado_ha() > 30 and c is not None:
+            return
+        self._tentou = time.time()
+        try:
+            qual = self.cfg.get("microfone") or microfone.padrao()
+            if FONE.search(qual):
+                self._diz_escuta(False, "o microfone é de um fone sem fio"); self._tentou += 30; return
+            c = chamado.Chamado(microfone.Microfone(self.cfg.get("microfone") or ""), self._chamaram, vozes.Gente, self._quem(), lambda: convivio.ditando() or self.boca.falando(), ao_barrar=self._barrou); c.iniciar(); self.chamado = c; self._diz_escuta(True)
+        except OSError as x:
+            print("escuta:", x, file=sys.stderr); self._diz_escuta(False, "o microfone não abriu"); self._tentou += 30
+
+    def _diz_escuta(self, ligada, porque=""):
+        if (ligada, porque) != getattr(self, "_dita", None):
+            self._dita = ligada, porque; self.canal.enviar("escuta", ligada=ligada, porque=porque)
+
+    def _chamaram(self, pedido):
+        self.boca.calar(); self.junto = pedido; self.canal.enviar("abrir"); self.dono and self.dono.gravar()      # o chamado ensinou a voz dela neste microfone: fica guardado já
+
+    def _juntar(self):
+        """O que vale agora: o que ela escreveu no painel, por cima do que ela ensinou falando, por cima do que se aprendeu com o uso."""
+        fora, limpo, meus, vistos, ditos = self.cfg.get("fora"), lambda n: " ".join(re.findall(r"[a-z0-9]+", travas.liso(n))), {}, {}, {}
+        for l in str(self.cfg.get("sites") or "").splitlines()[:60]:      # um por linha: «admin = https://...»
+            nome, _, url = l.partition("=")
+            if nome.strip() and (d := reflexos.dominio(url.strip())) and (url.strip().startswith("https://") or CASA.match(d[0])):      # sem cadeado, só dentro de casa
+                meus[" ".join(reflexos.liso(nome).split())] = url.strip()
+        for x in self.saber.vale("sites", fora):
+            for n in (x.get("nome"), *(x.get("outros") or ())):
+                if n and reflexos.dominio(x.get("url")):
+                    (ditos if x.get("de") == "voz" else vistos)[limpo(n)] = x["url"]
+        reflexos.meus_sites(vistos, meus, ditos)
+        r = {limpo(x["nome"]): " e ".join(p if x.get("de") == "voz" else f"abre {p}" for p in ps) for x in self.saber.vale("rotinas", fora) if x.get("nome") and (ps := [p for p in x.get("passos") or () if aprender.passo_bom(p)])}
+        self.rotinas = {**r, **reflexos.rotinas_de(self.cfg.get("rotinas"))}
+
+    def _recados(self):
+        """O que ela quer que ele lembre sempre: o que escreveu e o que ensinou falando."""
+        return "\n".join(x for x in (str(self.cfg.get("instrucoes") or "").strip(), *(f"- {x['texto']}" for x in self.saber.vale("recados", self.cfg.get("fora")) if x.get("texto"))) if x)[:4000]
+
+    def _so_abre(self, fala):
+        """Os nomes do que esta fala abre, se ela só abre site ou programa conhecido; senão, None."""
+        a, resto = reflexos.ler(fala, self.programas, False)
+        return [x["nome"].title() for x in a] if a and not resto and all(x.get("abrir") in reflexos.SITES.values() or str(x.get("abrir", "")).endswith((".lnk", ".exe", ".app")) for x in a) else None
+
+    OLHA = 600                                                # segundos entre uma espiada no relógio e outra
+
+    def _aprender(self, ja=False):
+        """Olha o uso e refaz o que se aprende com ele. De seis em seis horas, ou quando o painel pede."""
+        if not self.saber.arquivo or not ja and time.time() - self.saber.d["quando"] < 6 * 3600 or not self._olhando.acquire(blocking=False):
+            return
+        try:
+            self.programas.pronto.wait(20); s = self.saber; s.enterrar(self.cfg.get("fora")); dia = lambda n: time.strftime("%Y-%m-%d", time.localtime(time.time() - n * 86400))
+            vis = [v for h in aprender.historicos() for v in aprender.visitas(h)]
+            s.olhar(vis, reflexos.DE_FABRICA, [self.diario.do_dia(dia(n)) for n in range(14)] if self.diario.pasta else (), self._so_abre, [[p.removeprefix("abre ") for p in r.split(" e ")] for r in self.rotinas.values()], lambda n: self.programas.achar(n) is not None)
+            if not self.cfg.get("aprender"):                   # desligou enquanto ele olhava
+                s.apagar_uso()
+            self._juntar(); self.canal.enviar("aprendido")
+        except Exception as x:                                 # aprender é bônus: nunca derruba o motor
+            print("aprender:", type(x).__name__, x, file=sys.stderr)
+        finally:
+            self._olhando.release()
+
+    # ── quem pensa ──
+    def _provedor(self, r):
+        """Um provedor contou como está. O limite mais novo fica guardado; quando ele não diz o limite (o Claude às vezes recusa a consulta), vai o último visto, com a hora em que foi."""
+        if r.get("modelos"):
+            self.fichas = {**self.fichas, r["id"]: r["modelos"]}
+        if r.get("janelas"):
+            self._viu(r["id"], r["janelas"])
+        elif r.get("estado") == "pronto" and (j := self._ainda_vale(r["id"])):
+            r = {**r, "janelas": j, "visto": self.vistos[r["id"]]["em"]}
+        self.canal.enviar("provedor", **r)
+
+    def _limite(self, qual, janelas):
+        """Chega junto com cada resposta da IA: é o limite de agora, sem perguntar nada a ninguém."""
+        if janelas and janelas != self.limites.get(qual):
+            self._viu(qual, janelas); self.canal.enviar("limite", id=qual, janelas=janelas)
+
+    def _viu(self, qual, janelas):
+        self.limites[qual] = janelas; self.vistos = {**self.vistos, qual: {"em": int(time.time()), "janelas": janelas}}
+        if p := self.cfg.get("pasta"):
+            _gravar(Path(p) / "limites.json", self.vistos)
+
+    def _ainda_vale(self, qual):
+        """As janelas do último limite visto que ainda não renovaram: depois da hora de renovar, o número velho mente."""
+        try:
+            v = self.vistos[qual]; return [j for j in v["janelas"] if {"nome", "usado", "renova"} <= j.keys() and (j["renova"] > time.time() or not j["renova"] and time.time() - v["em"] < 3600)]
+        except (KeyError, TypeError, AttributeError):
+            return []
+
+    def _fila(self):
+        """Quem ela escolheu e, se ela deixou, os reservas: os outros que ela já provou e funcionaram, na ordem dela."""
+        p = str(self.cfg.get("provedor") or "claude"); return [p, *(r for r in (self.cfg.get("reservas") or []) if r != p and provedores.um(self.cfg, r))] if self.cfg.get("trocar", True) else [p]
+
+    def _trocou(self, de, para):
+        self.canal.enviar("trocou", de=de, para=para); self._recadinho(f"{self._acabou(de)}. Continuei com o {self._nome(para)}")
+
+    def _nome(self, i):
+        return (provedores.um(self.cfg, i) or {}).get("nome", i)
+
+    def _acabou(self, de):
+        """«O limite do Claude acabou, volta às 15h30»."""
+        volta = max((j["renova"] for j in self.limites.get(de, []) if j["usado"] >= 99), default=0)
+        return f"O limite do {self._nome(de)} acabou" + (time.strftime(", volta às %Hh%M" if volta - time.time() < 72000 else ", volta em %d/%m", time.localtime(volta)) if volta > time.time() else "")
+
+    def _ensinou(self, t):
+        """Ela ensinou alguma coisa em vez de pedir? Guarda, conta o que guardou e devolve True."""
+        a = aprender.ensinou(t)
+        if not a:
+            return False
+        s, q, n = self.saber, a["que"], travas.nome(a.get("nome", ""), 40)
+        if q == "recado":
+            s.recado(a["texto"]); diz = f"Guardei: «{travas.nome(a['texto'], 120)}»."
+        elif q in ("rotina", "isso"):
+            p = a["passos"] if q == "rotina" else [f"abre {x}" for x in self.abriu[-8:]]
+            fora = [x for x in p if not aprender.passo_bom(x)]; diz = "Ainda não abri nada desta vez. Peça as coisas e depois diga «salva isso como rotina»." if not p else f"Rotina «{n}» pronta. É só dizer o nome." + (f" Ficou sem «{travas.nome(fora[0], 60)}»: rotina só abre e mostra." if fora else "") if s.rotina(a["nome"], p) else "Rotina só abre e mostra. Enviar, pagar, publicar e apagar ficam de fora."
+        elif q == "site":
+            d = reflexos.dominio(u if "://" in u else "https://" + u) if (u := str(getattr(self.tela, "url_da_frente", str)() or "").strip()) else None
+            if d:
+                s.site(a["nome"], "https://" + re.sub(r"^https?://", "", u).split("?")[0].split("#")[0])
+            diz = f"Pronto. Diga «abre {n}» quando quiser voltar aqui." if d else "Não consegui ler o endereço desta página."
+        else:
+            diz = f"Esqueci a rotina «{n}»." if s.esquecer(a["nome"]) else f"Não achei a rotina «{n}». Se foi você que escreveu, tire no painel."
+        self._juntar(); self.diario.disse(t); self.diario.fez("aprendi"); self.diario.marcar(fim="feito"); self.diario.fechar(); self.canal.enviar("aprendido"); self._avisar_fala(diz); return True
+
+    def _avisar_fala(self, texto):
+        self._estado("pronto", ""); self.estado = "pronto", time.time() + len(texto) / 14; self._responder(texto)
+
+    # ── respostas faladas ──
+    def _dizer(self, texto, sempre=True):
+        """Fala, se ela ligou as respostas faladas. `sempre=False`: aviso miúdo, só para quem usa sem olhar para a tela."""
+        if texto and self.cfg.get("falar") and (sempre or self.cfg.get("acessivel")):
+            self.boca.dizer(texto)
+
+    def _responder(self, texto, **k):
+        self.canal.enviar("responder", texto=texto, **k); self._dizer(texto)
+
+    def _recadinho(self, texto, **k):
+        self.canal.enviar("recado", texto=texto, **k); self._dizer(texto, False)
+
+    def _contar_falando(self, diz):
+        """O fim de um pedido, em voz alta: a resposta da IA, o cartão que ele escreveu, ou o que foi feito."""
+        c, f, self.dito_no_cartao, self.feitos = self.dito_no_cartao, self.feitos, "", []
+        if c and not diz:
+            p = fala.frases(fala.dizivel(c, False)); diz = c if self.cfg.get("acessivel") or len(c) < 600 else " ".join(p[:2]) + " O resto está escrito na tela."
+        if not diz:
+            diz = fala.do_feito(f, self.vez_fala, bool(self.cfg.get("acessivel"))); self.vez_fala += bool(diz)
+        self._dizer(diz)
+
+    def _fazer_o_junto(self):
+        """O pedido que veio na mesma frase do «Rasante, ativar». Sem a voz cadastrada, não se sabe de quem veio: só vale o que abre site ou programa conhecido."""
+        j, self.junto = self.junto, ""; acoes, resto = reflexos.ler(j, self.programas, False)
+        if self._dono().perfil is not None or acoes and not resto and all("abrir" in a for a in acoes):
+            self.digitadas.put(j)
+        else:
+            self.canal.enviar("recado", texto="Agora pode pedir")
+
+    def _site(self, url, fala):
+        """None = pode ir sem perguntar; texto = a pergunta."""
+        d = reflexos.dominio(url)
+        return None if d and (url in reflexos.SITES.values() or reflexos.site_livre(url, fala) or self._daqui(url)) else f"Isso abre o site «{d[0] if d else travas.nome(url)}». Posso?"
+
+    def _daqui(self, url):
+        """É a página que já está na frente dela, só em outra folha, busca ou filtro? Vai sem perguntar, na mesma aba."""
+        return bool(reflexos.dominio(url) and self.tela and reflexos.so_mostra(url, self.tela.url_da_frente()))
+
+    def _abrir(self, o_que, fala, pode=False):
+        """None = abriu; «?…» = a pergunta a fazer antes; outro texto = por que não. `pode`: ela já disse que sim."""
+        if o_que.startswith(("http://", "https://")):
+            if not reflexos.dominio(o_que):
+                return "não abri: esse endereço tenta se passar por outro"
+            if not pode and not (self.voo and self.voo.livre) and (p := self._site(o_que, fala)):
+                if self.tela and self.tela.site_da_frente() == reflexos.dominio(o_que)[0]:      # outro canto do site em que ela já está: nem pergunta, nem abre às cegas
+                    return "não abri por endereço: neste site, vá pelos links e menus da página («entrar» com o nome do link)"
+                return "?" + p
+            if not self._ja_aberto(o_que, fala) and not (o_que not in reflexos.SITES.values() and not abertos.quer_novo(fala) and self._daqui(o_que) and self.tela.navegar_aqui(o_que)):      # no mesmo site, na mesma aba: procurar em dez páginas não deixa dez abas
+                self._na_frente(o_que); self._aprender_titulo(reflexos.site_de(o_que)[0] if o_que in reflexos.SITES.values() else "")
+            if o_que in reflexos.SITES.values():
+                self._abri(reflexos.site_de(o_que)[0])
+            return None
+        if not (o_que.endswith((".lnk", ".exe", ".app")) and o_que in self.programas.nomes.values() or o_que == "ms-settings:"):
+            p = self.programas.achar(o_que)
+            if not p:
+                return f"não achei um programa chamado «{o_que[:40]}» no menu Iniciar"
+            o_que = p[1]
+        if not self._ja_aberto(o_que, fala):
+            self._na_frente(o_que)
+        self._abri(next((k for k, v in self.programas.nomes.items() if v == o_que), "")); return None
+
+    def _abri(self, nome):
+        """O que se abriu desde que ela chamou: «salva isso como rotina obra» usa."""
+        if nome:
+            self.abriu = [x for x in self.abriu if x != nome] + [nome]
+
+    def _ja_aberto(self, o_que, fala):
+        """Vai para a janela ou a aba que já existe, em vez de abrir outra. Ela disse «nova» ou «outra»? Então abre outra."""
+        t = self.tela
+        if not t or abertos.quer_novo(fala):
+            return False
+        try:
+            if o_que.startswith("http"):
+                nome, busca = reflexos.site_de(o_que); return bool(nome) and t.ir_para_site(nome, self.habitos.titulos.get(nome, ()), o_que if busca else "", reflexos.dominio(reflexos.SITES.get(nome, o_que))[0])
+            if abertos.ESCREVE.search(travas.liso(fala)):      # «abre o bloco de notas e escreve…» é num papel em branco, não no que ela deixou aberto
+                return False
+            return t.ir_para_programa(o_que, next((k for k, v in self.programas.nomes.items() if v == o_que), ""), self.programas.atalho(o_que))
+        except OSError:                                        # o Windows não deixou trazer aquela janela: abre do jeito comum
+            return False
+
+    def _aprender_titulo(self, site):
+        """Como a aba desse site se chama: da próxima vez é só ir até ela."""
+        def ver():
+            if self.sair.wait(4) or not self.tela:
+                return
+            t = abertos.limpo(self.tela.titulo_do_meu())       # o título da aba que ELE abriu, não da que estiver na frente
+            if t and not SEM_TITULO.search(t):
+                self.habitos.titulo(site, t)
+        if site:
+            threading.Thread(target=ver, daemon=True).start()
+
+    def _na_frente(self, o_que):
+        if self.tela:
+            self.tela.abrir_na_frente(lambda: reflexos.abrir(o_que), site=o_que.startswith("http"))
+        else:
+            reflexos.abrir(o_que)
+
+    # ── imagem e vídeo, pagos em Penas ──
+    def _conta(self):
+        s = (self.cfg.get("chaves") or {}).get("rasante")
+        return penas.Conta(lambda: s, self.cfg.get("servidor") or penas.SERVIDOR) if s else None
+
+    def _criar(self, tipo, texto, formato="16:9"):
+        """Quem faz é o servidor (a chave da OpenRouter é nossa); aqui se pede, se mostra na tela e se guarda em Imagens\\Rasante. O vídeo leva minutos: corre por trás, e o voo segue livre."""
+        e, conta = self.canal.enviar, self._conta()
+        if not conta:
+            e("recado", texto="Ligue a sua conta do Rasante para criar imagens"); return "não criei: este computador ainda não está ligado a uma conta do Rasante, e quem paga imagem e vídeo é a conta, em Penas. Diga isso a ela em uma frase", False
+        e("criar", estado="comecou", arte=tipo, formato=formato, texto=texto[:120])
+        if tipo == "video":
+            threading.Thread(target=self._fazer_obra, args=(conta, tipo, texto, formato, self.sair.is_set), daemon=True).start()
+            return "o vídeo começou a ser feito e aparece na tela quando ficar pronto, em uns dois minutos: diga isso a ela e siga", True
+        return self._fazer_obra(conta, tipo, texto, formato, self.cancelar.is_set)
+
+    def _fazer_obra(self, conta, tipo, texto, formato, largar):
+        e = self.canal.enviar
+        try:
+            b, mime, n, saldo = conta.criar(tipo, texto, formato, largar)
+        except penas.SemPenas as x:
+            e("criar", estado="falhou", texto=str(x)); return f"não criei: {x}", False
+        except InterruptedError:
+            e("criar", estado="falhou", texto=""); return "parei de criar, como ela mandou", False
+        except OSError as x:
+            e("criar", estado="falhou", texto="A imagem não saiu"); return f"não criei: {x}", False
+        arq = None
+        try:
+            pasta = Path(self.cfg.get("obras") or Path(os.environ.get("USERPROFILE") or Path.home()) / "Pictures" / "Rasante"); pasta.mkdir(parents=True, exist_ok=True); arq = pasta / penas.nome_do_arquivo(texto, mime); arq.write_bytes(b)
+        except OSError:                                        # disco cheio ou pasta trancada: a obra ainda aparece na tela
+            arq = None
+        e("criar", estado="pronta", arte=tipo, src=f"data:{mime};base64,{base64.b64encode(b).decode()}", arquivo=str(arq or ""), penas=n, saldo=saldo, texto=texto[:120])
+        return f"criei {'o vídeo' if tipo == 'video' else 'a imagem'} e ela já está na tela: custou {n} Penas, sobraram {saldo}" + ("; está salva em Imagens, pasta Rasante" if arq else ""), True
+
+    # ── o que o voo conta ──
+    def _avisar(self, q, d):
+        self._contar(q, d)
+        if self.diario.aberto and "fim" in self.diario.aberto and "onde" not in self.diario.aberto:      # o nome do lugar custa uma olhada na janela: só depois de ela já ter a resposta
+            self.diario.marcar(onde=self._lugar())
+
+    def _contar(self, q, d):
+        e = self.canal.enviar; self._anotar(q, d)
+        if q == "ordem":
+            self.corrida and self.corrida.ouviu(q, d); return
+        if c := self.corrida:
+            if q == "escrever" and d["fim"]:
+                self.cartao_fluxo = d["texto"]
+            c = c.dentro or c; c.ouviu(q, d)
+            if q == "diz" and not d:                           # o fim de uma etapa não é o fim do fluxo: nada de «qual é o próximo passo?»
+                self.feitos, self.dito_no_cartao = [], ""; return
+        if q == "diario":
+            e("diario"); return
+        if q == "ajuste":                                      # «liga a sua voz», «só escreve»: vale já, e a casca guarda
+            self.cfg.update(d); e("ajuste", cfg=d); self._responder("Pronto: agora eu respondo falando." if d.get("falar") else "Certo: daqui para a frente eu só escrevo."); return
+        if q == "painel":                                      # «abre o seu painel», «abre as Penas»
+            e("configurar", onde=d); return
+        if q == "escrever":                                    # o cartão se enche enquanto a IA escreve
+            self.dito_no_cartao = d["texto"] if d["fim"] else self.dito_no_cartao; e("escrever", texto=d["texto"], fim=d["fim"]); return
+        if q == "tempo":                                       # da última palavra dela à primeira coisa feita
+            self.tempos.append(d); e("tempo", ms=d); return
+        if q in ESTADOS:
+            self._estado(ESTADOS[q], "Você está no controle" if q == "pausado" else "")
+        if q in ("pergunta", "pergunta_aberta"):
+            if q == "pergunta_aberta":                         # a resposta dela é falada: volta a ouvir, com a pergunta na tela
+                self._estado("ouvindo", "")
+            e("perguntar" if q == "pergunta" else "responder", texto=d, segundos=60); self._dizer(d if q == "pergunta_aberta" or "Diga «pode»" in d else d + " Diga «pode», ou «não».")
+        elif q == "diz":
+            self._estado("pronto", ""); self.estado = "pronto", time.time() + len(d or "") / 14      # dá tempo de ler a resposta
+            if d:
+                e("responder", texto=d)
+            self._contar_falando(d)
+        elif q == "tarefa":
+            self._estado("agindo", d)
+        elif q == "anotar":
+            self.desenhou = True; e("anotar", **{k: d[k] for k in ("forma", "x", "y", "l", "a", "texto") if k in d})
+        elif q in ("limpar", "cancelou"):
+            e("limpar", **({"so": "desenhos"} if d == "desenhos" else {}))
+        elif q == "ia_caiu":
+            print("IA:", d, file=sys.stderr); self._estado("pronto", ""); self._responder(self._acabou(getattr(self.cerebro, "provedor", "claude")) + ". Escolha outra IA no painel, em Inteligência." if provedores.conexoes.ACABOU.search(str(d)) or getattr(getattr(self.cerebro, "c", None), "cheio", False) else "A IA não respondeu. Pode repetir?")
+        elif q in ("sem_tela", "tropecou"):
+            self._estado("pronto", ""); self._responder(self.protegida if q == "sem_tela" else "Me atrapalhei aqui. Pode pedir de novo?")
+        elif q == "parou":
+            self._responder("Parei." if not d else f"Parei: {d}.")
+
+    def _anotar(self, q, d):
+        """O que entra no diário."""
+        if q == "agiu":
+            self.diario.fez(d); self.feitos = [*self.feitos, str(d)][-40:]
+        elif q in ("pergunta", "pergunta_aberta"):
+            self.diario.fez("perguntei antes de fazer" if q == "pergunta" else "fiz uma pergunta")
+        elif q == "tempo":
+            self.diario.marcar(ms=d)
+        elif q == "decidiu":
+            self.diario.marcar(quem="IA", ia=getattr(getattr(self.cerebro, "c", None), "quem", ""), prov=getattr(self.cerebro, "provedor", ""))
+        elif q == "pausado":
+            self.diario.fez("você pegou o controle")
+        elif q in (FIM := {"diz": "feito", "cancelou": "você mandou parar", "ignorou": "não era comigo", "ia_caiu": "a IA não respondeu", "sem_tela": "janela protegida", "tropecou": "me atrapalhei", "parou": "parei"}):
+            self.diario.marcar(fim=FIM[q])
+
+    def _lugar(self):
+        """Onde o pedido aconteceu, só o nome: o site, ou o programa. É o que dá título às atividades da agenda."""
+        a = self.diario.aberto
+        if not a or not self.tela:
+            return ""
+        if a["fez"] and a["fez"][-1].startswith("abri") and self.abriu:      # acabou de abrir: a janela nem apareceu ainda
+            n = self.abriu[-1]; return aprender.BONITO.get(n, n.title())
+        try:
+            if s := getattr(self.tela, "site_da_frente", lambda: None)():
+                casa = re.sub(r":\d+$", "", s); nomes = {reflexos.dominio(x["url"])[0]: x["nome"] for x in self.saber.d["sites"] if x.get("url") and reflexos.dominio(x["url"])}
+                return nomes.get(casa) or next((aprender.BONITO.get(n, n.title()) for n, u in reflexos.DE_FABRICA.items() if reflexos.dominio(u)[0] == casa), casa.split(".")[-3 if casa.endswith(".br") and casa.count(".") > 1 else -2].title() if "." in casa else casa)
+            exe = (telas().programa_da_frente() if sys.platform == "darwin" else os.path.splitext(os.path.basename(abertos.programa_da(ctypes.windll.user32.GetForegroundWindow())))[0]).lower(); return PROGRAMA.get(exe, exe.replace("_", " ").title())[:40]
+        except (OSError, IndexError, TypeError, KeyError):
+            return ""
+
+    def _barrou(self, porque):
+        """Barulho, outra língua ou a voz de outra pessoa."""
+        self.diario.barrou(porque)
+        if porque == "outra voz" and self.estado[0] == "ouvindo":      # ela precisa saber por que nada aconteceu
+            self._recadinho("Ouvi outra voz")
+        elif porque == "língua" and self.voo and self.voo.confirmar:
+            self.canal.enviar("recado", texto="Não entendi. Diga «pode» ou toque em Pode")
+        elif porque == "outra voz" and self.voo and self.voo.confirmar:      # um «pode» curtinho dela pode não ser reconhecido: ela precisa saber o que fazer
+            self.canal.enviar("recado", texto="Não reconheci a voz. Repita ou toque em Pode")
+
+    def _estado(self, estado, texto=None):
+        self.estado = estado, time.time(); self.canal.enviar("estado", estado=estado, **({} if texto is None else {"texto": texto}))
+
+    def _comecou(self):
+        """Ela abriu a boca: a luz da voz volta na hora, e os nomes do que há na janela começam a ser lidos."""
+        if self.estado[0] == "pronto":
+            self._estado("ouvindo")
+        if self.tela:
+            self.tela.antecipar(foto=False)
+
+    def _ouviu(self, texto, fim):
+        self.canal.enviar("legenda", texto=texto, fim=fim)
+        if fim and travas.mandou_sair(texto):                  # «Rasante, parar»: larga tudo e vai embora
+            self.cancelar.set(); self.aberto.clear(); self.canal.enviar("fechar", texto="Até já. Para voltar, diga «Rasante, ativar»." if self.cfg.get("chamar") else "Até já."); self._dizer("Até já."); return
+        if fim and travas.mandou_parar(texto):                 # vale no meio de um clique, de um texto ou da espera pela IA
+            self.cancelar.set()
+
+    def _mostrar(self, tipo, **k):
+        if self.tela and (a := getattr(self.tela, "area", None)) and a != getattr(self, "_area", None):
+            self._area = a; self.canal.enviar("monitor", area=list(a))
+        self.canal.enviar(tipo, **k)
+
+    fichas = {}                                               # os modelos que cada provedor contou da última vez
+
+    def _trocou_a_ia(self, fala):
+        """«Usa o Opus», «esforço alto», «liga o modo rápido», «que modelo você está usando?»."""
+        r = provedores.por_voz(fala, self.cfg, self.fichas)
+        if r is None:
+            return False
+        mudou, diz = r; self.diario.disse(fala); self.ultima = time.time()
+        if mudou:
+            self.cfg.update(mudou); self._guardar_escolha(mudou); self._ia_em_dia()
+        self.diario.fez(diz); self.diario.marcar(quem="atalho", fim="feito"); self.canal.enviar("recado", texto=diz); self._dizer(diz); return True
+
+    def _guardar_escolha(self, mudou):
+        """Quem guarda os ajustes é a casca."""
+        self.canal.enviar("escolheu", cfg=mudou)
+
+    def _ia_em_dia(self):
+        """Trocou a IA, o esforço ou a velocidade, falando ou no painel: o próximo pedido já vai para a nova."""
+        if self.voo and self.cerebro and self.com_ia and not self.voo.ativo and self.com_ia != self._chave_da_ia():
+            try:
+                self.voo.cerebro = self._ia()
+            except (RuntimeError, OSError) as e:
+                print("ia:", e, file=sys.stderr)
+
+    def _falas(self):
+        n = []
+        while not self.digitadas.empty():
+            n.append((self.digitadas.get(), True))
+        n += self.ouvido.falas() if self.ouvido else []
+        if (c := self.corrida) and (c := c.dentro or c).esperando and n:      # há uma pergunta do fluxo na tela: o que ela diz é a resposta
+            [c.respondeu(t) for t, fim in n if fim]; return []
+        if not (self.voo and (self.voo.confirmar or self.voo.aberta)):      # com uma pergunta na tela, o que ela diz é a resposta
+            n = [(t, fim) for t, fim in n if isinstance(t, fluxos.Escrito) or not self._ensinou(t)]
+            n = [(t, fim) for t, fim in n if isinstance(t, fluxos.Escrito) or not self._trocou_a_ia(t)]
+            n = [(t, fim) for t, fim in n if isinstance(t, fluxos.Escrito) or not self._chamou_fluxo(t)]
+        if n:
+            self._ia_em_dia()
+        n = [(reflexos.rotina(t, self.rotinas), fim) for t, fim in n]
+        for t, _ in n:
+            if t not in ("pode", "não"):
+                self.diario.disse(t)
+        if n:
+            self.ultima = time.time(); self.feitos, self.dito_no_cartao = [], ""
+            if self.desenhou:                                  # o desenho fica na tela até ela pedir outra coisa
+                self.desenhou = False; self.canal.enviar("limpar", so="desenhos")
+        elif self.estado[0] == "pronto" and time.time() - self.estado[1] > 2.5:      # mostrou que terminou; volta a ouvir
+            self._estado("ouvindo")
+        return n
+
+    def _chamou_fluxo(self, fala):
+        """«Resumo da manhã»: é o nome que ela deu a um fluxo? Quem tem o desenho dele é a casca."""
+        l = {" ".join(re.findall(r"[a-z0-9]+", travas.liso(x.get("frase")))): str(x.get("id")) for x in self.cfg.get("fluxos") or () if x.get("frase")}; i = l and reflexos.rotina(fala, l)
+        if not i or i == fala or i not in l.values():
+            return False
+        self.diario.disse(fala); self.diario.marcar(quem="atalho"); self.ultima = time.time(); self.canal.enviar("quer-fluxo", id=i); return True
+
+    def _conhecidos(self, texto):
+        """Frase curta que não virou comando nenhum: o que ela pode ter sido. Frase que se entende, ou comprida, não passa por aqui."""
+        v = self.voo
+        if len(texto.split()) > 5 or not self.tela or v and (v.confirmar or v.aberta) or travas.confirmou(texto) or travas.parada(texto) is not None:      # com uma pergunta na tela, nada se adivinha: vale o que foi dito
+            return ()
+        if (nome := reflexos.clique_em(texto)) and getattr(self.tela, "na_pagina", lambda n: False)(nome):      # «clica em Oscar Niemeyer»: o link existe na página, não há o que corrigir
+            return ()
+        acoes, resto = reflexos.ler(texto, self.programas, True, lambda dito: self.tela.visivel(dito, adotar=False))
+        return () if acoes and not resto else comandos.candidatos(texto, self.tela.nomes(), reflexos.SITES, [n for n in self.programas.nomes if len(n.split()) <= 2])
+
+    def _vale(self, texto):
+        """Português, ou o nome de um programa, de um site ou de algo na tela («Word», «Sign in» respondendo a «qual deles?»)."""
+        t = " ".join(re.findall(r"[a-z0-9]+", travas.liso(texto)))
+        return travas.parada(texto) is not None or idioma.portugues(texto) or t in reflexos.SITES or len(t) > 1 and (self.programas.achar(t) is not None or self._esta_na_tela(t))
+
+    def _esta_na_tela(self, t):
+        """Uma palavra só tem de ser o nome inteiro: «The» não vale por «The New York Times». Duas já podem ser o começo: «Sign in» por «Sign in with Google»."""
+        a = self.tela.visivel(t, adotar=False) if self.tela else None
+        return a is not None and (" " in t or t == " ".join(re.findall(r"[a-z0-9]+", travas.liso(a[0]))))
+
+    def _minha_janela(self):
+        """O teclado está na nossa caixa de digitar? Então não é a pessoa voltando ao trabalho dela."""
+        if sys.platform == "darwin":
+            return telas().pid_da_frente() == self.cfg.get("janela_pid")
+        pid = ctypes.c_ulong(); u = ctypes.windll.user32; u.GetWindowThreadProcessId(u.GetForegroundWindow(), ctypes.byref(pid))
+        return pid.value == self.cfg.get("janela_pid")
+
+    def _chave_da_ia(self):
+        quem = [(i, provedores.modelo_de(self.cfg, p), provedores.esforco_de(self.cfg, p), provedores.rapido_de(self.cfg, p), p.get("url"), provedores.chave_de(self.cfg, p)) for i in self._fila() if (p := provedores.um(self.cfg, i))]; return json.dumps([quem, self._recados()])
+
+    def _ia(self):
+        from .cerebro import SISTEMA
+        SISTEMA = self.instrucoes or SISTEMA + (NO_MAC if sys.platform == "darwin" else "")
+        fila, recados, quer = self._fila(), self._recados(), self._chave_da_ia()      # mudou a escolha, o modelo, a chave ou um recado: abre de novo
+        if self.cerebro and self.com_ia == quer and self.cerebro.vivo():
+            return self.cerebro
+        if self.cerebro:
+            self.cerebro.fechar()
+        sistema = SISTEMA + (f"\n\nPreferências desta pessoa (não mudam as regras acima):\n{recados[:4000]}" if recados.strip() else "")
+        self.cerebro, self.com_ia = provedores.Revezamento(fila, lambda i: provedores.abrir(self.cfg, i, sistema, self.uso.contar, self._limite), self._trocou, lambda i: max((j["renova"] for j in self.limites.get(i, []) if j["usado"] >= 99), default=0)), quer
+        return self.cerebro
+
+    def voar(self):
+        """De abrir até fechar."""
+        from . import microfone, vozes
+        from .ouvidos import Ouvido
+        from .telas_windows import TelaWindows
+        from .voo import Voo
+        self.cancelar.clear(); self.abriu = []; self.ultima = time.time(); e, minha = self.canal.enviar, self.vez
+        aquece = threading.Thread(target=self._ia, daemon=True); aquece.start()
+        self.tela = TelaWindows(self._mostrar, self.cfg.get("velocidade", 1), self._minha_janela, lambda: self.cfg.get("janela_pid"), lambda: self.cfg.get("janela") if self.cfg.get("gravar") else 0)
+
+        try:
+            try:
+                self.ouvido = Ouvido(microfone.Microfone(self.cfg.get("microfone") or ""), ao_medir=lambda m: e("voz", **m), ao_ouvir=self._ouviu, ao_comecar=self._comecou, conhecidos=self._conhecidos, vale=self._vale, ao_respirar=lambda: self.tela and self.tela.antecipar(), gente=vozes.Gente, outra=self._outra(), **({"nota": d.nota, "recorte": d.recorte} if (d := self._quem()) else {}), calado=lambda: self._ditando() or self.boca.falando(), por_cima=fala.PorCima(d.nota, vozes.Gente(), self.boca.calar) if (d := self._quem()) else None, ao_barrar=self._barrou, decisivo=lambda: bool(self.voo and (self.voo.confirmar or self.voo.aberta))); self.ouvido.iniciar()
+            except OSError as x:
+                if self.ouvido:
+                    self.ouvido.fechar(); self.ouvido = None
+                print(x, file=sys.stderr); self._responder("Não consegui ligar o microfone. Você pode digitar o pedido.")
+            aquece.join(20); self._estado("ouvindo"); self.tela.pessoa.ligar()
+            if self.junto:
+                self._fazer_o_junto()
+            else:
+                self._dizer("Pode falar.", False)
+
+            def acabou():
+                if self.ouvido and self.ouvido.morto:
+                    e("fechar", texto="O microfone parou de funcionar. Me abra de novo."); return True
+                if self.voo and (self.voo.ativo or self.voo.confirmar):      # no meio de uma tarefa não está «sem uso», por mais longa que seja
+                    self.ultima = time.time()
+                if time.time() - self.ultima > 60 * max(1, self.cfg.get("dormir_min", 30)):
+                    e("fechar", texto="Fechei por falta de uso."); return True
+                return self.sair.is_set() or not self.aberto.is_set() or self.tela.parou.is_set() or self.canal.caiu.is_set()
+            v = self.voo = Voo(self.tela, self._ia(), self._falas, self._avisar, parar=acabou, cancelar=self.cancelar, reflexo=lambda f, nav: reflexos.ler(f, self.programas, nav, self.tela.visivel), abrir=self._abrir, falando=lambda: bool(self.ouvido and self.ouvido.aberta()), respiro=lambda: self.ouvido and self.ouvido.respiro(), clique_em=reflexos.clique_em, site=self._site, habitos=self.habitos, quer_ler=reflexos.quer_ler, quer_achar=reflexos.quer_achar)
+            v.calou = lambda: self.ouvido.calou if self.ouvido and self.ouvido.calou else time.perf_counter(); v.criar = self._criar
+            v.voar(lambda: False)
+            if self.tela.parou.is_set():
+                e("fechar")
+        except Exception as x:
+            traceback.print_exc(); e("fechar", texto=f"Algo deu errado ({type(x).__name__}).")
+        finally:
+            self.corrida and self.corrida.para.set()
+            self.vez == minha and self.aberto.clear()          # abriram de novo enquanto esta fechava: a próxima volta atende
+            self.diario.fechar(); self.tela.fechar(); self.tela = self.voo = None; self.dono and self.dono.gravar()
+            if self.ouvido:
+                self.ouvido.fechar(); self.ouvido = None
+
+    def _ditando(self):
+        d = convivio.ditando()
+        if d != getattr(self, "_dita_la", False):              # ele vê por que o Rasante ficou quieto
+            self._dita_la = d; self.canal.enviar("recado", texto="Ditado no Transcript: não estou ouvindo" if d else "", fica=d)
+        return d
+
+    def rodar(self):
+        olhou = time.time()
+        while not self.sair.is_set() and not self.canal.caiu.is_set():
+            if self.cfg.get("aprender") and time.time() - olhou > self.OLHA:      # o `_aprender` é quem sabe se já passaram as seis horas
+                olhou = time.time(); threading.Thread(target=self._aprender, daemon=True).start()
+            if self.aberto.wait(.2):
+                self._calar(); self.voar()
+            else:
+                self._escutar_nome()
+        self._calar()
+        if self.cerebro:
+            self.cerebro.fechar()
+
+
+if __name__ == "__main__":
+    porta, senha = os.environ.pop("RASANTE_PORTA", ""), os.environ.pop("RASANTE_SENHA", "")
+    if not porta.isdigit():
+        sys.exit("abra pelo Rasante: este é só o motor dele")
+    Motor(int(porta), senha).rodar()

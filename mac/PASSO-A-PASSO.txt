@@ -1,0 +1,31 @@
+RASANTE NO MAC: PASSO A PASSO
+
+1. Abra o Terminal: aperte Command + Espaço, escreva Terminal e dê Enter.
+
+2. Copie a linha abaixo inteira, cole no Terminal e dê Enter:
+
+curl -fsSL @DE@/instalar.sh | bash
+
+3. Espere. Ele faz tudo sozinho: baixa o Rasante certo para o seu Mac,
+   instala, baixa as vozes e deixa pronto o programa do Claude, que é quem
+   pensa por ele. São cerca de 1,4 GB, então use o Wi-Fi.
+   Se a internet cair no meio, cole a mesma linha de novo.
+
+4. No fim, uma ave aparece na sua tela e conversa com você. Se o Mac
+   perguntar do microfone, toque em Permitir (Allow). Com ela:
+
+   - Ligue as três licenças que o Mac exige: Microfone, Gravação de Tela e
+     Acessibilidade. Ela abre cada tela, você só liga a chave do Rasante.
+     Depois da Gravação de Tela, o Mac pede para abrir o Rasante de novo:
+     pode aceitar, ela continua de onde parou.
+   - Leia as frases em voz alta, para ela aprender a sua voz.
+   - Toque em «Entrar no Claude» e entre na sua conta.
+   - Escolha a voz dela.
+
+PARA USAR
+   Chamar: diga «Rasante, ativar», ou aperte Control + Shift + Espaço.
+   Interromper: diga «para», ou aperte Esc duas vezes.
+   Sair: diga «Rasante, parar».
+
+Precisa do macOS 13 ou mais novo e de uns 5 GB livres.
+O link do passo 2 vale por uns dez dias.

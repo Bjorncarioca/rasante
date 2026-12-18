@@ -1,0 +1,14 @@
+{
+  "name": "rasante",
+  "productName": "Rasante",
+  "version": "0.1.0",
+  "description": "Você fala, ele vê a tela e faz.",
+  "main": "principal.js",
+  "private": true,
+  "scripts": {
+    "iniciar": "electron ."
+  },
+  "devDependencies": {
+    "electron": "^44.11.6"
+  }
+}

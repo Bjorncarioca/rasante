@@ -1,0 +1,54 @@
+# Monta e prova o Rasante num Mac. Só roda quando alguém manda: minuto de Mac conta dez vezes na cota do GitHub.
+name: mac
+on:
+  workflow_dispatch:
+    inputs:
+      chips: { description: 'apple, intel ou os dois', default: 'apple' }
+      prova: { description: 'rodar a prova na tela', type: boolean, default: true }
+permissions: { contents: read }
+jobs:
+  montar:
+    strategy:
+      fail-fast: false
+      matrix:
+        maquina: ${{ fromJSON(inputs.chips == 'intel' && '["macos-15-intel"]' || inputs.chips == 'apple' && '["macos-15"]' || '["macos-15","macos-15-intel"]') }}
+    runs-on: ${{ matrix.maquina }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: modelos
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: mkdir modelos && gh release download modelos-1 -p 'modelos.tar' -O - | tar -x -C modelos && find modelos -type f | xargs ls -l
+      - name: montar
+        run: bash mac/montar.sh "$PWD/modelos"
+      - name: liberar as licenças da máquina de prova
+        if: inputs.prova
+        continue-on-error: true
+        run: |
+          csrutil status; sw_vers
+          PY="$PWD/mac/saida/Rasante.app/Contents/Resources/app/python/bin/python3.13"
+          for s in kTCCServiceAccessibility kTCCServiceScreenCapture kTCCServicePostEvent kTCCServiceListenEvent; do for q in "$PY" /bin/bash; do
+            sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags) VALUES('$s','$q',1,2,4,1,'UNUSED',0);" || true
+          done; done
+          defaults write com.apple.Safari ShowOnboarding -bool false || true
+      - name: prova na tela
+        timeout-minutes: 12
+        if: inputs.prova
+        run: RASANTE_RAIZ="$PWD/mac/saida/Rasante.app/Contents/Resources/app" "mac/saida/Rasante.app/Contents/Resources/app/python/bin/python3" -X utf8 provas/prova_mac.py fotos
+      - name: a casca abre
+        timeout-minutes: 4
+        if: always() && inputs.prova
+        continue-on-error: true
+        run: |
+          (mac/saida/Rasante.app/Contents/MacOS/Rasante > casca.txt 2>&1 &) ; sleep 25; screencapture -x fotos/7-casca.jpg; ps aux | grep -i rasante | grep -v grep | cut -c1-160; cat casca.txt | head -40; cat "$HOME/Library/Application Support/Rasante/motor-erro.txt" 2>/dev/null | tail -20; ls -la "$HOME/Library/Application Support/"*asante* 2>/dev/null | head -20; pkill -f Rasante.app || true
+      - name: fluxo e agenda no aplicativo montado
+        timeout-minutes: 8
+        if: always() && inputs.prova
+        run: |
+          mkdir -p "$RUNNER_TEMP/pw" && cd "$RUNNER_TEMP/pw" && npm init -y >/dev/null && npm i --silent --ignore-scripts playwright-core@1.58.2 && cd "$GITHUB_WORKSPACE"
+          PLAYWRIGHT="$RUNNER_TEMP/pw/node_modules/playwright-core" RASANTE_PRONTO=1 RASANTE_IA=mentira FOTOS="$PWD/fotos" RASANTE_ELECTRON="$PWD/mac/saida/Rasante.app/Contents/MacOS/Rasante" node provas/sozinho_real.cjs
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with: { name: 'fotos-${{ matrix.maquina }}', path: fotos, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v5
+        with: { name: 'rasante-${{ matrix.maquina }}', path: 'mac/saida/*.dmg', compression-level: 0, retention-days: 7 }

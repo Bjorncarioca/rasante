@@ -1,0 +1,7 @@
+html,body{margin:0;height:100%;background:transparent;overflow:hidden;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+/* dedo em vez de mouse: alvo maior, e o cartão ocupa a parte de baixo, perto do polegar */
+.r-raiz .r-bola,.r-raiz .r-tecla{min-width:40px;min-height:40px}
+.r-raiz .r-folha{left:12px;right:12px;width:auto;top:auto;bottom:34px;transform:none;max-height:56vh}
+.r-raiz .r-aviso{max-width:calc(100vw - 28px);font-size:18px}
+.r-raiz .r-escolha button{height:46px;padding:0 24px}
+.r-raiz .r-leg{max-width:calc(100vw - 24px);white-space:normal;max-height:4.2em}

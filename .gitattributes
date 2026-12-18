@@ -1,0 +1,4 @@
+celular/servidor/* text eol=lf
+celular/gradlew text eol=lf
+*.sh text eol=lf
+mac/** text eol=lf

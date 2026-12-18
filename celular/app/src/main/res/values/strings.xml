@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="piloto">Você fala, o Rasante vê a tela e toca por você. Só fica ligado enquanto ele está aberto. Enquanto aberto, o que aparece na tela vai para o seu servidor, para a IA decidir onde tocar. A foto não é guardada; o que você pediu e o que ele fez ficam no servidor por 14 dias.</string>
+</resources>

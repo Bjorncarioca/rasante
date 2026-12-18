@@ -1,0 +1,27 @@
+# Instala o Rasante num Mac limpo pelo comando que a pessoa recebe, e confere que ele abre. Só roda quando alguém manda.
+name: mac-instalar
+on:
+  workflow_dispatch:
+    inputs:
+      endereco: { description: 'a pasta publicada, sem a barra do fim', required: true }
+permissions: { contents: read }
+jobs:
+  instalar:
+    strategy: { fail-fast: false, matrix: { maquina: ['macos-15', 'macos-15-intel'] } }
+    runs-on: ${{ matrix.maquina }}
+    timeout-minutes: 25
+    env: { DE: '${{ inputs.endereco }}' }
+    steps:
+      - uses: actions/checkout@v5
+      - name: o comando, como a pessoa cola
+        run: curl -fsSL "$DE/instalar.sh" | bash; sleep 25; mkdir -p fotos; screencapture -x fotos/inst-tela.jpg; ls -d /Applications/Rasante.app; xattr -p com.apple.quarantine /Applications/Rasante.app 2>&1 | head -1; spctl -a -vv /Applications/Rasante.app 2>&1 | head -3 || true; ls "$HOME/Library/Application Support/Rasante/vozes/supertonic-3/onnx" ; "$HOME/.local/bin/claude" --version; pgrep -fl Rasante | head -3
+      - name: rodar de novo por cima não estraga
+        run: curl -fsSL "$DE/instalar.sh" | RASANTE_SEM_ABRIR=1 bash | grep -v '%'
+      - name: a ave recebe e oferece entrar na conta
+        if: always()
+        run: |
+          pkill -f Rasante.app || true; mkdir -p "$RUNNER_TEMP/pw" fotos && cd "$RUNNER_TEMP/pw" && npm init -y >/dev/null && npm i --silent --ignore-scripts playwright-core@1.58.2 && cd "$GITHUB_WORKSPACE"
+          PLAYWRIGHT="$RUNNER_TEMP/pw/node_modules/playwright-core" node provas/instalado_mac.cjs /Applications/Rasante.app/Contents/MacOS/Rasante fotos
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with: { name: 'inst-${{ matrix.maquina }}', path: fotos, if-no-files-found: ignore }

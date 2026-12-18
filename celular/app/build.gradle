@@ -1,0 +1,28 @@
+plugins { id 'com.android.application' }
+
+// a assinatura fica fora do repositório: sem ela, sai assinado para teste
+def chave = new Properties(); def f = rootProject.file(System.getenv('RASANTE_CHAVE') ?: 'chave.properties'); if (f.exists()) f.withInputStream { chave.load(it) }
+
+// a camada é a mesma do computador: um desenho só, copiado na hora de montar
+def camada = tasks.register('camada', Copy) { from rootProject.file('../interface/camada'); include 'rasante.js', 'rasante.css', 'ligar.js', 'chegada.html', 'chegada.css', 'chegada.js', 'ave-guia.js', 'tocador.js', 'base.js', 'teclas.js', 'painel-atalho.js', 'logos/claude.svg', 'logos/codex.svg', 'logos/gemini.svg', 'fontes/*.woff2'; filesMatching('chegada.html') { name = 'chegada-celular.html'; filter { l -> l.replace('<script src="rasante.js">', '<script src="ponte-chegada.js"></script><script src="rasante.js">').replace('<meta charset="utf-8">', '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">') } }; into layout.buildDirectory.dir('camada') }
+// de quem é a voz: o modelo do computador. Fica fora do repositório (27 MB), como os outros
+def modelos = tasks.register('modelos', Copy) { from(System.getenv('RASANTE_MODELOS') ?: rootProject.file('../modelos')) { include 'pessoa/pessoa.onnx' }; eachFile { path = name }; includeEmptyDirs = false; into layout.buildDirectory.dir('modelos'); doLast { if (!file("${destinationDir}/pessoa.onnx").exists()) throw new GradleException('falta o modelo de voz: modelos/pessoa/pessoa.onnx') } }
+
+android {
+    namespace 'com.rasante.app'
+    compileSdk 36
+    defaultConfig { applicationId 'com.rasante.app'; minSdk 34; targetSdk 36; versionCode((project.findProperty('codigo') ?: 14) as int); versionName '0.9.1'; resValue 'string', 'servidor', (project.findProperty('servidor') ?: 'https://admin.galdur.com.br/rasante/ws') }      // o único servidor a que o aplicativo obedece
+    sourceSets { main { assets.srcDirs += [layout.buildDirectory.dir('camada'), layout.buildDirectory.dir('modelos')] } }
+    signingConfigs { if (!chave.isEmpty()) firme { storeFile file(chave.arquivo); storePassword chave.senha; keyAlias chave.apelido; keyPassword chave.senha } }
+    def quem = chave.isEmpty() ? signingConfigs.debug : signingConfigs.firme
+    buildTypes { release { minifyEnabled false; signingConfig quem }; debug { signingConfig quem; ndk { abiFilters 'x86_64' } } }      // a mesma assinatura nas duas: a de teste vira a de verdade sem desinstalar
+    buildFeatures { buildConfig true }
+    androidResources { noCompress 'onnx' }                                       // o modelo é lido direto do pacote, sem copiar
+    packaging { jniLibs { useLegacyPackaging true } }
+    defaultConfig { ndk { abiFilters 'arm64-v8a' } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    lint { abortOnError false }
+}
+tasks.named('preBuild') { dependsOn camada, modelos }
+
+dependencies { implementation 'com.squareup.okhttp3:okhttp:4.12.0'; implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.24.3' }      // a segunda, de 05/03/2026, roda o modelo de voz

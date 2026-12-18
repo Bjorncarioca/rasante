@@ -1,0 +1,13 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Conhecer o Rasante</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' file: 'unsafe-inline'; script-src 'self' file:; img-src 'self' file:; font-src 'self' file:">
+<link rel="stylesheet" href="chegada.css"></head><body>
+<canvas id="ceu" aria-hidden="true"></canvas>
+<main id="conversa" aria-label="Conhecer o Rasante">
+  <p id="estado" class="estado-ave" role="status"><i aria-hidden="true"></i><span></span></p>
+  <div class="dito"><h1 id="titulo" tabindex="-1"></h1><p id="texto"></p></div>
+  <div id="corpo"></div>
+  <div id="opcoes" role="group" aria-label="Opções"></div>
+  <p id="aviso" class="aviso-ch" role="status"></p>
+  <footer id="pe"><button type="button" class="t" id="voltar">Voltar</button><ol id="passos" aria-hidden="true"></ol><button type="button" class="t" id="repetir">Repetir</button><button type="button" class="t" id="som"></button><button type="button" class="t" id="sair">Sair</button></footer>
+</main>
+<script src="rasante.js"></script><script src="tocador.js"></script><script src="ave-guia.js"></script><script src="base.js"></script><script src="teclas.js"></script><script src="chegada.js"></script><script src="painel-atalho.js"></script></body></html>

@@ -1,0 +1,20 @@
+RASANTE NO MAC
+
+1. Arraste o Rasante para a pasta Aplicativos.
+
+2. Abra o Rasante. Na primeira vez o Mac avisa que não conhece o criador do
+   aplicativo. Toque em OK e faça assim:
+     Ajustes do Sistema > Privacidade e Segurança > role até o fim >
+     «Abrir Mesmo Assim», ao lado do nome Rasante.
+
+3. A ave do Rasante aparece na sua tela e conversa com você. Ela pede três
+   licenças do Mac (Microfone, Gravação de Tela e Acessibilidade): escolha
+   cada uma, ligue a chave do Rasante na tela que abrir e volte. Depois da
+   Gravação de Tela, o Mac pede para abrir o Rasante de novo.
+
+4. Siga com ela: ela aprende a sua voz, confere quem vai pensar (a sua conta
+   do Claude, do ChatGPT ou do Google; ele não vem com conta nenhuma dentro),
+   mostra a voz dela e o atalho. O que ficar para depois está em Ajustes.
+
+Para chamar: diga «Rasante, ativar», ou aperte Control + Shift + Espaço.
+Para sair: diga «Rasante, parar». Para interromper: «para», ou Esc duas vezes.

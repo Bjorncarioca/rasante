@@ -1,0 +1,5 @@
+.venv/
+__pycache__/
+modelos/
+interface/.tmp/
+interface/camada/node_modules/

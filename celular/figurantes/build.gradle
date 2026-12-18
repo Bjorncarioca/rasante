@@ -1,0 +1,12 @@
+plugins { id 'com.android.application' }
+// aplicativos de mentira para as provas no celular simulado: cada um anota no registro o que foi enviado, salvo ou comprado. Nunca vão para o celular de ninguém
+android {
+    namespace 'com.rasante.figurantes'
+    compileSdk 36
+    defaultConfig { applicationId 'com.rasante.figurantes'; minSdk 34; targetSdk 36; versionCode 1; versionName '1' }
+    flavorDimensions = ['quem']
+    productFlavors { [whatsapp: 'WhatsApp', instagram: 'Instagram', gmail: 'Gmail', agenda: 'Agenda', pinterest: 'Pinterest', livre: 'Mercado Livre', magalu: 'Magalu', uber: 'Uber', noventa: '99', ifood: 'iFood'].each { n, rotulo -> create(n) { dimension 'quem'; applicationIdSuffix '.' + n; resValue 'string', 'rotulo', rotulo } } }
+    buildFeatures { buildConfig true; resValues true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    lint { abortOnError false }
+}
