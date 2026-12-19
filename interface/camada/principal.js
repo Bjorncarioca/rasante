@@ -89,7 +89,7 @@ function ligarMotor() {
 // ── o microfone sem eco: uma janela que nunca aparece abre o microfone e tira dele o que sai da caixa de som (mic.js). Só fica ligada enquanto o motor pede
 let wmic = null, micPronto = false, micQuer = null, micFim = null;
 function microfone(m) {
-  clearTimeout(micFim); micFim = null;
+  clearTimeout(micFim); micFim = null; if (app.encerrando) return;
   if (!m.ligar) { micFim = setTimeout(() => { micQuer = null; if (vivo(wmic)) wmic.webContents.send('mic', { ligar: false }); }, 2500); return; }      // do «Rasante, ativar» para o uso são dois pedidos seguidos: não desliga e liga no meio
   micQuer = { ligar: true, qual: String(m.qual || ''), tudo: process.platform === 'win32' && !process.env.RASANTE_MIC_SO_A_AVE };
   if (vivo(wmic)) { if (micPronto) wmic.webContents.send('mic', micQuer); return; }
@@ -399,7 +399,7 @@ else {
     });
   });
   app.on('window-all-closed', () => {});
-  if (MAC) { app.on('activate', () => { if (cfg) configurar(); }); app.on('open-url', (e, u) => { e.preventDefault(); if (u.startsWith('rasante://parear')) { parear(u); return; } if (cfg) (u.startsWith('rasante://configurar') ? configurar : abrir)(); }); }
-  app.on('before-quit', () => { app.encerrando = true; mandar({ tipo: 'sair' }); setTimeout(() => motor && motor.kill(), 1500); });
+  if (MAC) { app.on('activate', () => { if (cfg && !app.encerrando) configurar(); }); app.on('open-url', (e, u) => { e.preventDefault(); if (u.startsWith('rasante://parear')) { parear(u); return; } if (cfg) (u.startsWith('rasante://configurar') ? configurar : abrir)(); }); }
+  app.on('before-quit', () => { app.encerrando = true; mandar({ tipo: 'sair' }); setTimeout(() => motor && motor.kill(), 1500); setTimeout(() => app.exit(0), 4000); });      // uma janela aberta no meio da saída (o motor pedindo o microfone, o Mac reativando) segurava o programa para sempre
   app.on('will-quit', () => globalShortcut.unregisterAll());
 }
