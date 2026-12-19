@@ -55,5 +55,5 @@ html,body{margin:0;background:transparent}
 .r-obra.r-revela .r-obra-moldura{animation:r-revela 1.15s cubic-bezier(.2,.75,.2,1) both}
 @keyframes r-revela{from{clip-path:circle(0 at var(--cx,50%) var(--cy,50%));filter:saturate(.3) blur(8px)}55%{filter:saturate(.9) blur(1px)}to{clip-path:circle(150% at var(--cx,50%) var(--cy,50%));filter:none}}
 .r-obra-pe{display:flex;align-items:center;gap:9px;padding:10px 6px 2px}.r-obra-dito{flex:1;font-size:14px;color:#4a3668}
-.r-raiz .r-obra-pe button{font-size:15px;font-weight:500;border-radius:30px;height:38px;padding:0 18px}.r-raiz .r-abrir{color:#fff;background:#321d51}.r-raiz .r-abrir:hover{background:#5c3287}.r-raiz .r-largar{background:#2910440e}.r-raiz .r-largar:hover{background:#dcd2ed}
+.r-raiz .r-obra-pe button{font-size:15px;font-weight:500;border-radius:30px;height:38px;padding:0 18px}.r-raiz .r-mandar{color:#321d51;background:#e9defb}.r-raiz .r-abrir{color:#fff;background:#321d51}.r-raiz .r-abrir:hover{background:#5c3287}.r-raiz .r-largar{background:#2910440e}.r-raiz .r-largar:hover{background:#dcd2ed}
 @media (prefers-reduced-motion:reduce){.r-obra.r-revela .r-obra-moldura{animation:none}}

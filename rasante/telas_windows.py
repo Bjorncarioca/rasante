@@ -193,6 +193,17 @@ def para_frente(h):
     return u32.GetForegroundWindow() == h
 
 
+def devolver_foco(camada, dela=None):
+    """Fechou a nossa caixa de digitar, e o Windows entrega o teclado a quem estiver logo abaixo: a barra de tarefas, um painel flutuante. Ele volta para a janela em que a pessoa estava, a de cima entre as comuns. Se já está numa delas, nada muda. `dela`: a janela em que ela estava; só serve se é das que ela fixou por cima das outras, que a ordem da tela não conta."""
+    def serve(h, fixada=0):      # nem a camada (o painel pode ser a janela em que ela estava), nem escondida pelo Windows (14: outra área de trabalho, aplicativo suspenso), nem das que não recebem teclado
+        coberta = w.DWORD(); ctypes.windll.dwmapi.DwmGetWindowAttribute(w.HWND(h), 14, ctypes.byref(coberta), 4)
+        return h != camada and not coberta.value and not u32.IsIconic(h) and u32.GetWindowLongW(h, -20) & 0x08000008 == fixada and classe(h) != "Progman"
+    todas = janelas(); l = [h for h in todas if serve(h)]; agora = u32.GetForegroundWindow()      # na ordem da tela, de cima para baixo
+    if dela in todas and serve(dela, 8):
+        return agora != dela and para_frente(dela)
+    return bool(l) and agora not in l and para_frente(l[0])
+
+
 TECLAS = {"enter": 0x0D, "esc": 0x1B, "escape": 0x1B, "tab": 0x09, "backspace": 0x08, "delete": 0x2E, "del": 0x2E, "home": 0x24, "end": 0x23, "pageup": 0x21, "pagedown": 0x22,
           "up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27, "space": 0x20, "espaco": 0x20, "win": 0x5B, "ctrl": 0x11, "control": 0x11, "alt": 0x12, "shift": 0x10,
           "volumeup": 0xAF, "volumedown": 0xAE, "volumemute": 0xAD, "proximafaixa": 0xB0, "faixaanterior": 0xB1, "tocarpausar": 0xB3,
@@ -719,6 +730,7 @@ class TelaWindows:
     _baixados = None
     _passou = 0.0                                             # quando foi o último passo
     _passei = ()                                              # os últimos pontos por onde o voo passou
+    dela, _frente = None, (None, 0.0)                         # a janela de outro programa em que ela está; a que foi para a frente por último, e quando
     def __init__(self, mostrar=lambda tipo, **k: None, velocidade=1.0, minha_janela=lambda: False, camada=lambda: None, gravando=lambda: 0):
         """`mostrar(tipo, ...)` conta à camada visual o que o cursor está fazendo, em pixels de verdade da tela."""
         self.mostrar, self.velocidade, self.camada = mostrar, velocidade, camada      # `camada()`: o número do processo da nossa janela transparente
@@ -741,10 +753,20 @@ class TelaWindows:
     def _pos(self):
         p = w.POINT(); u32.GetCursorPos(ctypes.byref(p)); return p.x, p.y
 
+    def _lembrar(self, t):
+        """A janela em que ela está: a que ficou na frente por um quinto de segundo. A que só passou (o Windows escolhe uma quando a nossa caixa fecha) não conta."""
+        h = u32.GetForegroundWindow()
+        if h != self._frente[0]:
+            self._frente = h, t
+        elif h and h != self.dela and t - self._frente[1] > .2:
+            pid = w.DWORD(); u32.GetWindowThreadProcessId(h, ctypes.byref(pid))
+            if pid.value != self.camada():
+                self.dela = h
+
     def _vigiar(self):
         esc, antes, longe = [], False, 0
         while not self.parou.is_set():
-            agora = bool(u32.GetAsyncKeyState(0x1B) & 0x8000)
+            self._lembrar(time.perf_counter()); agora = bool(u32.GetAsyncKeyState(0x1B) & 0x8000)
             if agora and not antes and time.perf_counter() - getattr(self, "_nosso_esc", 0) > .3:
                 esc = [t for t in esc if time.perf_counter() - t < .8] + [time.perf_counter()]
                 if len(esc) >= 2 and not self.parou.is_set():
@@ -824,6 +846,19 @@ class TelaWindows:
     def site_da_frente(self):
         """O domínio escrito na barra do navegador que está na frente, ou None."""
         h = u32.GetForegroundWindow(); return self.rotulos.endereco(h) if self.rotulos.ok and classe(h or 0) in NAVEGADORES else None
+
+    def programa_da_frente(self):
+        """O programa da janela da frente («outlook»), ou '' se é um navegador: nele, quem diz o lugar é o site."""
+        h = u32.GetForegroundWindow()
+        if not h or classe(h) in NAVEGADORES:
+            return ""
+        pid = ctypes.c_ulong(); u32.GetWindowThreadProcessId(h, ctypes.byref(pid)); k = ctypes.windll.kernel32; k.OpenProcess.restype = ctypes.c_void_p; p = k.OpenProcess(0x1000, False, pid.value)
+        if not p:
+            return ""
+        try:
+            b, n = ctypes.create_unicode_buffer(1024), ctypes.c_ulong(1024); return os.path.splitext(os.path.basename(b.value))[0].lower() if k.QueryFullProcessImageNameW(ctypes.c_void_p(p), 0, b, ctypes.byref(n)) else ""
+        finally:
+            k.CloseHandle(ctypes.c_void_p(p))
 
     def url_da_frente(self):
         """O que está escrito na barra de endereço do navegador da frente, ou ''."""

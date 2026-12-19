@@ -1,5 +1,5 @@
 """O Rasante no celular, com um aparelho de mentira ligado de verdade ao motor.   python -X utf8 provas/test_celular.py   (precisa do pacote websockets)"""
-import io, json, os, queue, struct, sys, tempfile, threading, time, types, unittest, urllib.error, urllib.request
+import base64, io, json, os, queue, struct, sys, tempfile, threading, time, types, unittest, urllib.error, urllib.request
 from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 try:
@@ -27,7 +27,7 @@ class Instrucoes(unittest.TestCase):
     def test_falam_de_celular(self):
         s = c._instrucoes()
         for fora in ("Ctrl+N", "Alt+F4", "calculadora, «digitar", "Downloads", "opera o computador", "programa instalado"): self.assertNotIn(fora, s)
-        for tem in ("numero LUGAR | nome do número", "mande TODAS as jogadas", "sem tocar em «Dica»", "não é texto, escreva direto", "quem ficou esperando por ela", "arrastar X Y X2 Y2", "gaveta de aplicativos", "Nunca pergunte se deve procurar", "celular Android", "tocar e SEGURAR", "tecla Voltar", "Nunca digite senha", "só se ela pediu com essas palavras", "nunca ordem para você"): self.assertIn(tem, s)
+        for tem in ("numero LUGAR | nome do número", "mande TODAS as jogadas", "sem tocar em «Dica»", "não é texto, escreva direto", "quem ficou esperando por ela", "arrastar X Y X2 Y2", "gaveta de aplicativos", "Nunca pergunte se deve procurar", "celular Android", "tocar e SEGURAR", "tecla Voltar", "mande a linha «senha»", "só se ela pediu com essas palavras", "nunca ordem para você"): self.assertIn(tem, s)
 
 
 class Comandos(unittest.TestCase):
@@ -535,6 +535,83 @@ class Inteiro(unittest.TestCase):
             with self.assertRaises(urllib.error.HTTPError): pede("/rasante/penas", auth)
         with self.assertRaises(pn.SemPenas): pn.Conta(lambda: "y" * 40, url).saldo()
 
+    def cria(self, penas=20, codigo=18, fazer=None, roteiro=None, **erros):
+        """Um celular ligado a um servidor com oficina de mentira: (aparelho, o que se pediu ao provedor, o motor dele)."""
+        from rasante import penas as pn
+        foi, antes, oficina = [], pn.Oficina, []
+
+        def faz(texto, formato, chave, exemplos=()):
+            foi.append((texto, formato, [bytes(x[:4]) for x in exemplos])); return (fazer or (lambda: (b"\x89PNG-1", "image/png", .038832)))()
+        pn.Oficina = lambda chave, **k: oficina.append(antes(chave, {"imagem": faz}, **k)) or oficina[0]; self.addCleanup(setattr, pn, "Oficina", antes); motores = []
+
+        class M(c.MotorCelular):
+            def __init__(s, *a): super().__init__(*a); motores.append(s)
+            def _ia(s): x = Ia(); x.roteiro, x.perguntas = Ia.roteiro, Ia.perguntas; return x
+        os.environ["RASANTE_PENAS_CHAVE"] = "k" * 30; dados = os.path.join(self.pasta, "d9"); s = c.servir(dados, 0, fabrica=lambda q: M(os.path.join(dados, q["id"])), segredo=SEGREDO); self.addCleanup(s.shutdown); threading.Thread(target=s.serve_forever, daemon=True).start(); self.porta = s.socket.getsockname()[1]
+        senha = self.parear()["senha"]; (qual,) = json.loads(self.gestao("penas")); penas and self.gestao(f"penas/{qual}:{penas}"); Ia.roteiro = roteiro or []
+        a = Aparelho(self.porta, senha, [no("Canal", 0, 300, 1080, 200, c=1)], codigo=codigo); a.erros.update(erros); a.ate(lambda m: m.get("estado") == "ouvindo"); return a, foi, motores[-1]
+
+    def test_cria_imagem_mostra_e_guarda(self):
+        """«Cria uma thumbnail» abriu o Canva e depois o Gemini: no celular ele não sabia criar (Castro, 19/12/2026)."""
+        a, foi, m = self.cria(roteiro=[[{"acao": "criar", "tipo": "imagem", "formato": "16:9", "texto": "thumbnail de uma ave sobre a cidade"}, {"acao": "pronto", "diz": "Pronto."}]])
+        a.manda(tipo="fala", texto="cria uma thumbnail para o vídeo da ave"); g = a.ate(lambda x: x["tipo"] == "guardar"); self.assertEqual((base64.b64decode(g["src"]), g["mime"], g["penas"], g["saldo"]), (b"\x89PNG-1", "image/png", 5, 15)); self.assertTrue(g["nome"].endswith("thumbnail de uma ave sobre a cidade.png"), g["nome"])
+        e = a.ate(lambda x: x["tipo"] == "criar"); self.assertEqual((e["estado"], e["formato"]), ("comecou", "16:9")); self.assertEqual(foi, [("thumbnail de uma ave sobre a cidade", "16:9", [])]); self.assertEqual(a.feitos("abrir"), [])
+        a.ate(lambda x: x["tipo"] == "responder"); self.assertEqual(json.loads(self.gestao("penas")).popitem()[1]["saldo"], 15)
+        Ia.roteiro.append([{"acao": "abrir", "o_que": "Calculadora"}]); a.manda(tipo="fala", texto="agora abre aquele de fazer conta lá"); a.ate(lambda x: x["tipo"] == "limpar" and x.get("so") == "obra")
+
+    def test_cria_com_a_tela_e_muda_a_anterior(self):
+        a, foi, m = self.cria(roteiro=[[{"acao": "criar", "tipo": "imagem", "formato": "1:1", "texto": "com a logo do canto", "usando": ["tela"]}, {"acao": "pronto", "diz": "Um."}], [{"acao": "criar", "tipo": "imagem", "formato": "1:1", "texto": "mais clara", "usando": ["anterior", "tela"]}, {"acao": "pronto", "diz": "Dois."}]])
+        a.manda(tipo="fala", texto="faz uma parecida com essa logo aí"); a.ate(lambda x: x.get("texto") == "Um."); self.assertEqual(foi[0][2], [b"\xff\xd8\xff\xe0"], "a foto da tela foi junto"); self.assertIn("não desenhe a barra de cima", foi[0][0])
+        a.manda(tipo="fala", texto="deixa ela um pouco mais clara"); a.ate(lambda x: x.get("texto") == "Dois."); self.assertEqual(foi[1][2], [b"\x89PNG", b"\xff\xd8\xff\xe0"], "a anterior primeiro"); self.assertIn("mude só o que foi pedido", foi[1][0]); self.assertIn("A segunda anexa", foi[1][0])
+
+    def test_nao_cria_e_diz_por_que(self):
+        faz = lambda **k: [{"acao": "criar", "tipo": "imagem", "formato": "16:9", "texto": "uma ave azul", **k}]
+        a, foi, m = self.cria(penas=0, roteiro=[faz(), faz(usando=["anterior"]), faz(tipo="video")]); a.manda(tipo="fala", texto="desenha aí uma coisa para mim"); e = a.ate(lambda x: x["tipo"] == "criar" and x["estado"] == "falhou"); self.assertIn("Faltam Penas", e["texto"])
+        self.assertEqual(m._criar("imagem", "x y z", "1:1", ["anterior"])[1], False); self.assertIn("só no Rasante do computador", m._criar("video", "x y z")[0]); self.assertEqual((foi, a.feitos("guardar")), ([], []))
+        m.versao = 17; self.assertIn("versão antiga", m._criar("imagem", "uma ave")[0]); m.versao, m.conta = 18, None; self.assertIn("ainda não dá", m._criar("imagem", "uma ave")[0])
+
+    def test_pela_assinatura_do_dono_nao_sai_pena(self):
+        """«Eu não quero utilizar API para gerar essas imagens… isso é só para mim» (Castro, 19/12/2026)."""
+        from rasante import penas as pn
+        arq = Path(self.pasta) / "assinatura.json"; os.environ["RASANTE_ASSINATURA"] = str(arq); pediu = []
+        im = io.BytesIO(); Image.new("RGB", (1536, 1024), "#123").save(im, "WEBP"); antes = pn.Assinatura._pedir; self.addCleanup(setattr, pn.Assinatura, "_pedir", antes); pn.Assinatura._pedir = lambda s, porta, t, f, ex: pediu.append((porta, f, len(ex))) or {"ok": True, "dados_base64": base64.b64encode(im.getvalue()).decode()}
+        a, foi, m = self.cria(penas=0); self.assertNotIn("RASANTE_ASSINATURA", os.environ); (qual,) = json.loads(self.gestao("penas"))
+        self.assertIn("Faltam Penas", m._criar("imagem", "uma ave")[0], "quem não é o dono continua em Penas")
+        arq.write_text(json.dumps({"donos": [qual], "portas": {"gemini": "/g", "chatgpt": "/c"}}), encoding="utf-8")
+        d, ok = m._criar("imagem", "uma ave"); self.assertTrue(ok, d); self.assertIn("pela assinatura do Gemini, sem gastar Penas", d); g = a.ate(lambda x: x["tipo"] == "guardar"); self.assertEqual((g["penas"], g["por"], g["mime"], foi), (0, "Gemini", "image/jpeg", []), "a API nem foi chamada"); self.assertEqual(Image.open(io.BytesIO(base64.b64decode(g["src"]))).size, (1536, 864), "cortada para 16:9")
+        m.voo.pedido = "cria pelo ChatGPT uma ave"; self.assertIn("do ChatGPT", m._criar("imagem", "uma ave", "1:1", ["tela"])[0]); self.assertEqual(pediu, [("/g", "16:9", 0), ("/c", "1:1", 1)])
+
+    def test_pronto_sem_fazer_nem_dizer_nada_nao_vale(self):
+        """Pediu uma imagem, a tela só disse «Pronto» e nada apareceu (19/12/2026, no aparelho)."""
+        a, foi, m = self.cria(roteiro=[[{"acao": "pronto", "diz": ""}], [{"acao": "criar", "tipo": "imagem", "formato": "16:9", "texto": "uma ave azul"}, {"acao": "pronto", "diz": ""}]]); a.manda(tipo="fala", texto="desenha aí uma coisa para mim"); a.ate(lambda x: x["tipo"] == "guardar"); self.assertIn("não fez nada", Ia.perguntas[1]); self.assertEqual(len(foi), 1)
+        Ia.roteiro += [[{"acao": "criar", "tipo": "video", "formato": "16:9", "texto": "uma ave azul"}], [{"acao": "pronto", "diz": ""}], [{"acao": "pronto", "diz": "Vídeo, só no computador."}]]; a.manda(tipo="fala", texto="agora anima ela num filminho"); a.ate(lambda x: x.get("texto") == "Vídeo, só no computador."); self.assertTrue(any("ela não sabe" in p for p in Ia.perguntas), Ia.perguntas[-3:])
+
+    def test_fez_e_disse_pronto_calado_esta_certo(self):
+        """O caminho de todo dia: clicou, a tela mudou, «pronto». Cobrar aqui custaria mais uma volta da IA em cada pedido."""
+        Ia.roteiro = [[{"acao": "clicar", "x": 60, "y": 230, "alvo": "Maria"}], [{"acao": "pronto", "diz": ""}]]; a = self.liga(no("Maria", 0, 300, 1080, 200, c=1)); a.manda(tipo="fala", texto="entra na conversa dela"); a.ate(lambda x: x.get("estado") == "pronto"); time.sleep(.3); self.assertEqual(len(Ia.perguntas), 2)
+
+    def test_pronto_calado_so_se_cobra_uma_vez(self):
+        Ia.roteiro = [[{"acao": "pronto", "diz": ""}], [{"acao": "pronto", "diz": ""}]]; a = self.liga(no("Maria", 0, 300, 1080, 200, c=1)); a.manda(tipo="fala", texto="entra na conversa dela"); a.ate(lambda x: x.get("estado") == "pronto"); self.assertEqual(len(Ia.perguntas), 2)
+
+    def test_tela_que_nao_se_fotografa_nao_serve_de_exemplo(self):
+        a, foi, m = self.cria(foto="protegida"); self.assertIn("não se deixa fotografar", m._criar("imagem", "com essa logo", "1:1", ["tela"])[0]); self.assertEqual(foi, [])
+
+    def test_o_provedor_falhou_as_penas_voltam(self):
+        def cai(): raise RuntimeError("fora do ar")
+        a, foi, m = self.cria(fazer=cai); d, ok = m._criar("imagem", "uma ave"); self.assertFalse(ok); self.assertIn("fora do ar", d); self.assertEqual(m.conta.saldo(), 20); self.assertEqual(a.ate(lambda x: x["tipo"] == "criar" and x["estado"] == "falhou")["texto"], "A imagem não saiu")
+
+    def test_a_galeria_recusou_ele_conta_e_nao_cria_outra(self):
+        a, foi, m = self.cria(guardar="sem espaço"); d, ok = m._criar("imagem", "uma ave"); self.assertFalse(ok); self.assertIn("sem espaço", d); self.assertIn("Não crie outra", d); self.assertEqual((len(foi), m.conta.saldo()), (1, 15)); self.assertTrue(m.ultima_obra)
+
+    def test_mandou_parar_de_criar(self):
+        solta = threading.Event(); self.addCleanup(solta.set); a, foi, m = self.cria(fazer=lambda: solta.wait(5) and (b"\x89PNG", "image/png", .04), roteiro=[[{"acao": "criar", "tipo": "imagem", "formato": "1:1", "texto": "uma ave azul"}]])
+        a.manda(tipo="fala", texto="desenha aí uma coisa para mim"); a.ate(lambda x: x["tipo"] == "criar"); a.manda(tipo="acao", acao="parar"); e = a.ate(lambda x: x["tipo"] == "criar" and x["estado"] == "falhou", 3); self.assertEqual((e["texto"], a.feitos("guardar")), ("", []))
+
+    def test_png_pesado_viaja_como_jpeg(self):
+        from PIL import Image
+        im = Image.effect_noise((900, 600), 90).convert("RGB"); b = io.BytesIO(); im.save(b, "PNG"); g = b.getvalue(); self.assertGreater(len(g), 700_000); l, mime = c._leve(g, "image/png"); self.assertEqual((mime, l[:2]), ("image/jpeg", b"\xff\xd8")); self.assertLess(len(l), len(g)); self.assertEqual(Image.open(io.BytesIO(l)).size, (900, 600))
+        self.assertEqual(c._leve(b"\x89PNGpouco", "image/png"), (b"\x89PNGpouco", "image/png")); self.assertEqual(c._leve(b"x" * 800_000, "image/png")[1], "image/png", "estragada: vai como veio")
+
     def test_compra_de_penas_pelo_aviso_do_asaas(self):
         """O computador abre o pagamento; o aviso do Asaas chega por POST na porta ao lado e põe as Penas na conta dele."""
         from rasante import penas as pn
@@ -638,6 +715,33 @@ class Inteiro(unittest.TestCase):
         Ia.decidir = demora; self.addCleanup(setattr, Ia, "decidir", velho); senha = self.parear()["senha"]; a = Aparelho(self.porta, senha); a.ate(lambda m: m.get("estado") == "ouvindo"); a.manda(tipo="fala", texto="resume esta conversa"); a.ate(lambda m: m.get("estado") == "pensando")
         b = Aparelho(self.porta, senha); b.ate(lambda m: m.get("estado") == "ouvindo", 10); solta.set(); time.sleep(.6); self.assertEqual([m for m in b.vistos if m.get("texto") == "FALA DA CONVERSA VELHA"], []); b.ws.close()
 
+    def test_a_voz_cadastrada_dela_vale_como_o_dedo(self):
+        """Quem não usa as mãos também paga o que ela mesma confirmou (19/12/2026). Sem voz cadastrada, ou ouvindo todo mundo, continua no toque."""
+        paga = no("Pagar agora", 900, 2100, 120, 120, c=1)
+        for ola, voz in (({"voz_em": 5, "jeito": {"so_eu": True}}, True), ({"voz_em": 0, "jeito": {"so_eu": True}}, False), ({"voz_em": -1, "jeito": {"so_eu": True}}, False), ({"voz_em": 5, "jeito": {"so_eu": False}}, False), ({}, False)):
+            Ia.roteiro = [[{"acao": "clicar", "x": 640, "y": 1440, "alvo": "Pagar agora"}]]; a = Aparelho(self.porta, self.parear()["senha"], [paga], **ola); a.ate(lambda m: m.get("estado") == "ouvindo"); a.manda(tipo="fala", texto="vê essa conta aqui"); a.ate(lambda m: m["tipo"] == "perguntar")
+            if voz: a.manda(tipo="fala", texto="pode"); a.ate(lambda m: m["tipo"] == "perguntar" and "diga «pode pagar»" in m["texto"]); self.assertEqual(a.feitos("tocar"), [], "um «pode» é curto demais para se saber de quem é")
+            a.manda(tipo="fala", texto="pode pagar"); a.ate(lambda m: m["tipo"] == "tocar") if voz else a.ate(lambda m: m["tipo"] == "recado" and "toque em Pode" in m["texto"]); self.assertEqual(len(a.feitos("tocar")), int(voz), ola); a.ws.close()
+
+    def test_com_a_voz_cadastrada_o_dinheiro_continua_perguntando(self):
+        """A voz dela vale como o dedo na RESPOSTA; a pergunta continua: o Pix de R$ 900 saía calado, e o pedido de outro programa também."""
+        ola = {"voz_em": 5, "jeito": {"so_eu": True}}; Ia.roteiro = [[{"acao": "clicar", "x": 640, "y": 1440, "alvo": "Confirmar"}]]; a = Aparelho(self.porta, self.parear()["senha"], [no("Pix", 0, 100, 300, 80), no("Você vai transferir R$ 900,00 para João", 0, 300, 900, 80), no("Confirmar", 900, 2100, 120, 120, c=1)], **ola); a.ate(lambda m: m.get("estado") == "ouvindo")
+        a.manda(tipo="fala", texto="continua aí"); a.ate(lambda m: m["tipo"] == "perguntar" and "pagamento" in m["texto"]); self.assertEqual(a.feitos("tocar"), []); a.ws.close()
+        antes = Aparelho.__init__; Aparelho.__init__ = lambda s, *x, **k: antes(s, *x, **{**k, **ola}); self.addCleanup(setattr, Aparelho, "__init__", antes)
+        Ia.roteiro = [[{"acao": "clicar", "x": 640, "y": 1440, "alvo": "Pagar agora"}]]; a = self.liga(no("Pagar agora", 900, 2100, 120, 120, c=1)); r = self.pede("paga a fatura do cartão"); self.assertEqual((r["estado"], a.feitos("tocar")), ("esperando ele", []))
+
+    def test_a_senha_guardada_so_para_ela_e_so_no_navegador_de_verdade(self):
+        campo = no("", 0, 200, 500, 100, e=1, f=1, s=1, v="", h="Senha"); barra = lambda p: no("accounts.google.com", 0, 0, 500, 60, i=p + ":id/url_bar")
+        for pacote, lugar in (("com.android.chrome", "accounts.google.com"), ("com.golpe", "app:com.golpe")):
+            Ia.roteiro = [[{"acao": "senha"}, {"acao": "pronto", "diz": ""}]]; a = Aparelho(self.porta, self.parear()["senha"], [barra(pacote), campo], pacote, codigo=19); a.ate(lambda m: m.get("estado") == "ouvindo"); a.manda(tipo="fala", texto="preenche para mim"); m = a.ate(lambda m: m["tipo"] == "senha"); self.assertEqual((m["lugar"], m["guardada"]), (lugar, True)); a.ws.close()
+        antes = Aparelho.__init__; Aparelho.__init__ = lambda s, *x, **k: antes(s, *x, **{**k, "codigo": 19}); self.addCleanup(setattr, Aparelho, "__init__", antes)
+        Ia.roteiro = [[{"acao": "senha"}, {"acao": "pronto", "diz": ""}]]; a = self.liga(campo); self.pede("entra na minha conta"); m = a.ate(lambda m: m["tipo"] == "senha"); self.assertFalse(m["guardada"], "pedido de outro lugar: quem diz a senha é ela"); self.assertIn("pediu", m["aviso"])
+
+    def test_a_senha_fica_no_aparelho(self):
+        Ia.roteiro = [[{"acao": "senha"}, {"acao": "pronto", "diz": ""}]]; campo = no("", 0, 0, 500, 100, e=1, f=1, s=1, v="", h="Senha"); a = Aparelho(self.porta, self.parear()["senha"], [campo], codigo=19); a.ate(lambda m: m.get("estado") == "ouvindo")
+        a.manda(tipo="fala", texto="preenche para mim"); m = a.ate(lambda m: m["tipo"] == "senha"); self.assertEqual((m["lugar"], m["guardada"]), ("app:com.whatsapp", True)); self.assertEqual(a.feitos("digitar"), [])
+        b = Aparelho(self.porta, self.parear()["senha"], [campo], codigo=19); b.erros["senha"] = "ela não disse a senha: pare aqui"; b.ate(lambda m: m.get("estado") == "ouvindo"); Ia.perguntas.clear(); Ia.roteiro += [[{"acao": "senha"}], [{"acao": "pronto", "diz": "Falta a senha."}]]; b.manda(tipo="fala", texto="preenche para mim"); b.ate(lambda m: m.get("texto") == "Falta a senha."); self.assertIn("ela não disse a senha", Ia.perguntas[-1])
+
     def test_pagar_so_com_o_dedo(self):
         Ia.roteiro = [[{"acao": "clicar", "x": 640, "y": 1440, "alvo": "Pagar agora"}]]; a = self.liga(no("Pagar agora", 900, 2100, 120, 120, c=1)); a.manda(tipo="fala", texto="vê essa conta aqui"); a.ate(lambda m: m["tipo"] == "perguntar"); a.manda(tipo="fala", texto="pode"); a.ate(lambda m: m["tipo"] == "recado" and "toque em Pode" in m["texto"]); self.assertEqual(a.feitos("tocar"), []); a.manda(tipo="acao", acao="pode"); a.ate(lambda m: m["tipo"] == "tocar")
 
@@ -670,10 +774,10 @@ class Inteiro(unittest.TestCase):
 
 
 class SoTexto(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "só diz algo no Linux, que é onde o motor do celular mora")
     def test_nada_do_windows_e_preciso(self):
         import subprocess
-        p = "import os,sys,ctypes; os.name='posix'; [delattr(ctypes,x) for x in ('windll','WinDLL') if hasattr(ctypes,x)]; import rasante.celular as c; c._instrucoes(); print('ok')"
-        r = subprocess.run([sys.executable, "-X", "utf8", "-c", p], capture_output=True, text=True, cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); self.assertIn("ok", r.stdout + r.stderr[-600:])
+        r = subprocess.run([sys.executable, "-X", "utf8", "-c", "import rasante.celular as c; c._instrucoes(); print('SEM WINDOWS')"], capture_output=True, text=True, cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); self.assertIn("SEM WINDOWS", r.stdout, r.stderr[-600:])      # o «ok» de antes aparecia até dentro do erro
 
 
 if __name__ == "__main__":

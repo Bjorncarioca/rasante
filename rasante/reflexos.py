@@ -310,10 +310,15 @@ CRIAR = re.compile(PEDE + r"(?:me )?(?:cria|crie|criar|gera|gere|gerar|faz|faca|
 FORMATO = {"vertical": "9:16", "story": "9:16", "stories": "9:16", "reels": "9:16", "reel": "9:16", "celular": "9:16", "quadrada": "1:1", "quadrado": "1:1", "feed": "1:1", "instagram": "1:1", "horizontal": "16:9"}
 
 
+SO_O_QUE_E = re.compile(r"(?:(?:uma?|a|o|minha|meu|essa|esse|para|pra|pro|para o|para a) )?(?:thumb\w*|tambi\w*|capa|logo\w*|banner|post|posts|postagem|story|stories|convite|cartaz|flyer|panfleto|perfil|fundo|papel de parede|exemplo|stand)(?: (?:e meio|aqui|ai|(?:para|pra|pro) .*))?")
+
+
 def criar(fala):
     """«Cria uma imagem de uma ave sobre a cidade» → {"tipo", "texto" com as palavras dela, "formato"}, ou None. «Faz uma foto da tela» é print, não arte."""
     fala = enxuga(fala); f = " ".join(re.findall(r"[a-z0-9]+", liso(fala))); m = CRIAR.fullmatch(f)
     if not m or re.match(r"(?:d[aeo]s?t?[ae]? |dess[ae] )?(?:tela|pagina|janela|isso|disso|daqui)\b", m[3]):
+        return None
+    if SO_O_QUE_E.fullmatch(m[3]):                                # «cria uma imagem de thumbnail»: diz para que serve, não o que mostra. Quem acha o assunto (na conversa, na tela) é a IA
         return None
     tipo = "video" if m[1] in ("video", "animacao", "clipe") else "imagem"; forma = next((v for k, v in FORMATO.items() if m[2] and k in m[2].split()), "16:9")
     return {"tipo": tipo, "texto": _original(str(fala), m[3]), "formato": forma}
@@ -413,6 +418,7 @@ def dominio(url):
     if not m:
         return None
     casa = m.group(1).lower().removeprefix("www."); p = casa.split("."); n = 3 if len(p) >= 3 and len(p[-1]) == 2 and p[-2] in FINAL else 2; porta = "" if m.group(2) in (None, ":443", ":80") else m.group(2)
+    n = len(p) if len(p) == 4 and all(x.isdigit() for x in p) else n      # endereço por número é inteiro: 192.168.0.1 e 10.0.0.1 não são o mesmo «0.1»
     return casa + porta, ".".join(p[-n:]) + porta
 
 

@@ -19,6 +19,7 @@ def inofensivo(texto):
 # parou de procurar cedo: «não encontrei», «quer que eu olhe nas outras páginas?»
 PERGUNTA = re.compile(r"\?|^(?:e )?(?:qual|quais|quant[oa]s?|quando|quem|onde|cade|por ?que|o que|como|sera|tem|ha|existe|me (?:diz|fala|conta))\b")
 REFAZ = set("pageup pagedown home end esc f5 f11 ctrl+t ctrl+tab ctrl+shift+tab ctrl+home ctrl+end alt+left alt+right win+d win+up voltar inicio recentes notificacoes ajustesrapidos".split())      # teclas que ele pode repetir sozinho num caminho aprendido: nenhuma envia, apaga nem confirma
+MOSTRA_SENHA = re.compile(r"\b(?:mostr\w+|exib\w+|ver|revel\w+|show|reveal|unmask)\b.{0,20}\b(?:senhas?|password|passcode)\b")      # o olhinho do campo: a senha sairia na foto que vai para a IA
 SENHA = re.compile(r"\b(?:senha|password|passcode|passphrase|pin|token|codigo de acesso|codigo de seguranca|cvv)\b")      # o pedido fala de senha
 PRECISA = re.compile(r"\b(?:para quem|pra quem|qual (?:o )?(?:valor|numero|contato|destinatario|conta|data|horario|endereco|nome|assunto)|quanto|que valor|envi\w*|mand[aeo]\w*|pag[aoue]\w*|compr\w+|transfer\w+|pix|apag\w+|exclu\w+|delet\w+|public\w+|post[ae]\w*|cancel\w+|assin\w+|senha|codigo|captcha|biometria|login|entrar na conta)\b")
 DESISTE = re.compile(r"\b(?:nao (?:achei|encontrei|localizei|vi|vejo|ha|tem|existe|aparece|consta|esta)|nenhum\w*|quer que eu|devo|posso (?:procurar|olhar|abrir|continuar|ver|seguir|buscar))\b")
@@ -75,7 +76,7 @@ class Voo:
 
     def __init__(self, tela, cerebro, falas, avisar=lambda *a: None, parar=lambda: False, cancelar=None, reflexo=None, abrir=None, falando=None, respiro=None, clique_em=lambda fala: None, site=lambda url, fala: None, habitos=None, quer_ler=lambda fala: False, quer_achar=lambda fala: False):
         self.tela, self.cerebro, self.falas, self.avisar, self.parar, self.cancelar = tela, cerebro, falas, avisar, parar, cancelar or threading.Event()
-        self.rodeou = False; self.perguntou, self.pergunta, self.memoria, self._viu, self.mexidas, self.rastro, self.girou, self.cobrou = 0.0, "", Memoria(), None, 0, [], False, False; self.livres, self.livre, self.tipo = set(), False, None      # `livres`: os sites que ela já deixou neste pedido; `livre`: «não precisa perguntar mais», vale para tudo até fechar, menos pagar o que ela não pediu
+        self.rodeou = False; self.perguntou, self.pergunta, self.memoria, self._viu, self.mexidas, self.rastro, self.girou, self.cobrou = 0.0, "", Memoria(), None, 0, [], False, False; self.mudo = self.deu_errado = False; self.livres, self.livre, self.tipo = set(), False, None      # `livres`: os sites que ela já deixou neste pedido; `livre`: «não precisa perguntar mais», vale para tudo até fechar, menos pagar o que ela não pediu
         self.pedido, self.confirmar, self.relido, self.ultimo = "", None, False, ""
         self.reflexo, self.abrir, self.t_fala = reflexo, abrir, None      # `reflexo(fala, navegador)`: o que dá para fazer sem IA; `abrir(o que, fala)`: None = abriu, texto = por que não
         self.respiro, self.visto, self.clique_em = respiro, None, clique_em                         # `respiro()`: (quando, texto) se ela acabou de fazer uma pausa curtinha
@@ -91,7 +92,7 @@ class Voo:
     def _ouvir(self):
         novas = self.falas()
         if novas:
-            self.t_fala = getattr(self, "calou", time.perf_counter)()
+            self.t_fala = getattr(self, "calou", time.perf_counter)(); self.resolvida = False
         if novas:
             self.escrito_por_ela = any(type(t) is not str for t, _ in novas)      # escrito não é conversa de sala
         self._de_quem(novas)
@@ -127,7 +128,7 @@ class Voo:
 
     def _esquecer(self, fim="não terminei"):
         """O pedido acabou (feito, largado ou perdido): nada dele vale para o próximo, nem o que ela tinha topado. Só a memória dele fica."""
-        self.memoria.fechar(self.pedido, fim); self.rodeou = False; self.livres, self.mexidas, self.rastro, self.girou, self.cobrou = set(), 0, [], False, False
+        self.memoria.fechar(self.pedido, fim); self.rodeou = False; self.livres, self.mexidas, self.rastro, self.girou, self.cobrou = set(), 0, [], False, False; self.mudo = self.deu_errado = False
         self.pedido, self.confirmar, self.acordo, self.aberta, self.feito, self.ativo, self.antes, self.de_outro = "", None, "", "", "", False, "", False; self.rascunhado = self.missao = self.tabela = None; self.duvidou = self.escreveu = False; getattr(self.tela, "esquecer_numeros", lambda: None)(); self._pagina, self._mandei, self.teimou, self._lista_mandada = ("", ""), None, False, None
 
     def _cumprido(self, diz=""):
@@ -154,6 +155,9 @@ class Voo:
             return [{"repete": a, "nome": "Mais um pouco"}], ""
         return self.reflexo(fala, any(n in travas.liso(self._janela()) for n in NAVEGADORES)) if self.reflexo else ([], fala)
 
+    resolvida = False                                         # o que ela acabou de dizer foi a resposta a uma pergunta nossa, e já se fez (ou não se fez) o que ela mandou: um «pronto» calado depois disso está certo
+    ocupada = staticmethod(lambda: False)                     # ela está digitando um pedido na nossa caixa: um clique agora levaria o teclado dela para outro lugar
+    senha = None                                              # `senha()`: preenche o campo de senha em foco, com a guardada ou a que ela disser; devolve (o que contar à IA, deu certo?)
     movimento = None, 0.0, ""                                 # o último movimento de rolar, passar ou mudar o volume; quando; e com que palavras ela pediu
 
     def _de_novo(self, rumo):
@@ -243,6 +247,8 @@ class Voo:
         self.tela.calma = self.t_fala is None                            # ela espera a primeira ação: voo rápido. As etapas seguintes vão deslizando
         for vez in (0, 1):
             try:
+                if self.ocupada():                                       # antes de qualquer clique ou pergunta: os dois tirariam a caixa dela, e o resto do que ela digita, com o Enter, cairia no programa de trás
+                    raise Pausa("abriu a caixa para digitar")
                 r = self._agir(a)
                 if r[1] and (a["acao"] == "rolar" or a["acao"] == "arrastar" and abs(a["y2"] - a["y"]) > abs(a["x2"] - a["x"]) or a["acao"] == "tecla" and travas.liso(a["tecla"]) in MOVE):
                     self.movimento = a, time.perf_counter(), self.movimento[2] if fala and reflexos.quer_mais(fala) is not None else travas.liso(fala or self._dito())
@@ -378,6 +384,8 @@ class Voo:
                 return f"não cliquei: a tela andou e naquele ponto agora está «{ali}»", False
             self.relido, self.clicado, self.t_clique = False, ali or travas.nome(a.get("alvo")), time.perf_counter()
             botao, alvo = ("", "" if travas.dentro(a.get("alvo"), r["texto"]) else a.get("alvo")) if r.get("conteudo") else (ali, a.get("alvo"))      # a linha de uma lista (o assunto do e-mail, o começo da conversa) é o que está escrito nela, não um botão: abrir não faz nada do que ela diz. O que a IA disse que ia tocar e não está escrito ali continua valendo
+            if self.senha and MOSTRA_SENHA.search(travas.liso(f"{ali} {a.get('alvo') or ''}")) and not r.get("conteudo") and not MOSTRA_SENHA.search(travas.liso(dito)):
+                return "não cliquei: isso mostraria a senha na tela, e você não pode vê-la. Siga o login", False
             if not r.get("conteudo") and self._sai_agora(ali, a.get("alvo")):
                 return self._mostrar_rascunho(a, (ali, r.get("id")))
             if not r.get("conteudo") and (pergunta := self._gasta(ali, a.get("alvo"))):
@@ -387,6 +395,11 @@ class Voo:
             sem = self._apertar(a)
             sem or self.tela.clicar(a["x"], a["y"], 2 if q == "duplo" else 1); self.texto.tudo = False
             return f"cliquei em «{ali or travas.nome(a.get('alvo')) or '?'}»" + (" (sem mexer no mouse dela)" if sem else ""), True
+        if q == "senha" or q == "digitar" and self.senha and self.tela.senha_em_foco():      # quem preenche é o programa: a IA não vê, e o que ela escreveu não se usa
+            if not self.senha:
+                self.avisar("senha", None); self.avisar("diz", "É um campo de senha: digite você, por favor.")
+                return None, False
+            return self.senha()
         if q == "digitar":
             if self.tela.senha_em_foco() or not getattr(self.tela, "sabe_o_foco", True) and SENHA.search(travas.liso(self.pedido)):      # sem saber o tipo do campo (prévia do Linux), pedido que fala de senha já basta
                 self.avisar("senha", None); self.avisar("diz", "É um campo de senha: digite você, por favor.")
@@ -493,8 +506,8 @@ class Voo:
             self.avisar("ajuste", {"falar": q == "voz_liga"}); return ("liguei a minha voz" if q == "voz_liga" else "desliguei a minha voz"), True
         if q.startswith("painel"):
             self.avisar("painel", q.partition("_")[2] or "inicio"); return "abri o meu painel", True
-        if q == "criar":                                                 # imagem ou vídeo feito por IA, pago em Penas: só quem tem conta (o computador; o celular ainda não)
-            return self.criar(a["tipo"], a["texto"], a.get("formato", "16:9")) if self.criar else ("aqui ainda não dá para criar imagem", False)
+        if q == "criar":                                                 # imagem ou vídeo feito por IA, pago em Penas: só quem tem conta
+            return self.criar(a["tipo"], a["texto"], a.get("formato", "16:9"), **({"usando": a["usando"]} if a.get("usando") else {})) if self.criar else ("aqui ainda não dá para criar imagem", False)
         if q in ("pausar", "tocar"):
             if getattr(self.tela, "midia", lambda q: False)(q):
                 return "pausei" if q == "pausar" else "soltei o que estava pausado", True
@@ -746,7 +759,7 @@ class Voo:
     def _pausar(self, motivo):
         """Solta tudo e espera ela largar. Devolve o que contar à IA, ou None se o voo acabou."""
         self.avisar("pausado", motivo); quieto = getattr(self.tela, "quieto", lambda: True)
-        while not quieto():
+        while self.ocupada() or not quieto():
             if self.parar():
                 return None
             self._ouvir()
@@ -798,7 +811,7 @@ class Voo:
         if rascunho:
             if (r := self._do_rascunho(novas[-1][0])) is None:
                 return True
-            self.feito, certo = r; self.acoes += certo; self.mexidas += certo; self.memoria.fez(self.feito.split(":")[0])
+            self.feito, certo = r; self.acoes += certo; self.mexidas += certo; self.memoria.fez(self.feito.split(":")[0]); self.resolvida, self.deu_errado = True, self.feito.startswith(("ela confirmou", "não consegui"))
         if self.confirmar and novas and travas.quase_sim(novas[-1][0]) and not travas.confirmou(novas[-1][0]):
             self.avisar("pergunta", self.pergunta if "Diga «pode»" in self.pergunta else self.pergunta + " Diga «pode»."); self.pedido = self.pedido[:max(0, len(self.pedido) - len(" ".join(t for t, _ in novas)))].strip(); return True
         if novas:
@@ -806,17 +819,17 @@ class Voo:
         if self.confirmar and novas:
             self.ativo = True
             if travas.confirmou(novas[-1][0]):
-                self._liberar(novas[-1][0]); self.feito, certo = self._confirmado(); self.acoes += certo; self.mexidas += certo; self.memoria.fez(self.feito)
+                self._liberar(novas[-1][0]); self.feito, certo = self._confirmado(); self.acoes += certo; self.mexidas += certo; self.memoria.fez(self.feito); self.resolvida, self.deu_errado = True, not certo      # enviou, pagou: cobrar o «pronto» agora faria a IA enviar ou pagar de novo
                 self.ultimo, self.t_acao = "clicou", time.perf_counter()
             else:
-                self.confirmar, self.feito = None, "ela não confirmou: não fiz"
+                self.confirmar, self.feito = None, "ela não confirmou: não fiz"; self.resolvida, self.deu_errado = True, False
                 if self._inteiro(novas[-1][0]):                          # mudou de assunto com um comando completo
                     self.ativo, self.feito = False, ""
         elif self.aberta and novas:                                      # só o sim dado na hora fecha o acordo; qualquer outra resposta encerra a pergunta
             if travas.confirmou(novas[0][0]):
                 self.acordo, self.topou, self.topou_agora = self.aberta, len(self.pedido), True
             self.aberta = ""
-        if self.ordem and not novas and not self.ativo and not self.confirmar:
+        if self.ordem and not novas and not self.ativo and not self.confirmar and not self.ocupada():
             f, self.ordem = self.ordem, None; self._assumir()
             for vez in (0, 1, 2):
                 try:
@@ -926,6 +939,8 @@ class Voo:
                     self.memoria.anotar(a["texto"]); continue
                 if q == "pronto" and self.memoria.falta() and not self.cobrou:      # as notas dele mesmo dizem que não acabou
                     self.cobrou = True; feitos.append(f"você ia dizer que acabou, mas as suas notas dizem: «{self.memoria.notas[:300]}». Faça o que falta; se não dá, atualize as notas e diga o que ficou"); break
+                if q == "pronto" and not feitos and not a.get("diz") and not self.mudo and (self.deu_errado or self.t_fala is not None and not self.resolvida and not travas.so_agradece(self.pedido)) and not self.escreveu:      # «pronto» sem ter feito nem dito nada (19/12/2026: pediu uma imagem, e a tela só disse «Pronto»)
+                    self.mudo = True; feitos.append("você ia dizer «pronto», mas " + ("a última ação não deu certo e ela não sabe" if self.deu_errado else "não fez nada") + ": faça o pedido agora, ou diga em uma frase por que não deu ou que já estava assim"); break
                 if q in ("pronto", "perguntar") and self._cedo(a.get("diz", "")):
                     self.teimou = True; feitos.append(f"você ia dizer «{travas.nome(a['diz'], 80)}», mas ela pediu para PROCURAR: olhe antes nas próximas páginas, nas abas e menus, na busca do site e nos filtros. Já passou por todos? Então diga onde olhou"); break
                 if q == "perguntar" and self._rodeio(a.get("diz", "")):
@@ -945,7 +960,7 @@ class Voo:
                     self._ouvir()
                     if self.novas or self.cancelar.is_set():
                         break
-                r, certo = self._fazer(a); self._trilhar(a, certo and r is not None)
+                r, certo = self._fazer(a); self._trilhar(a, certo and r is not None); self.deu_errado = not certo and r is not None      # perguntou e espera por ela: não é erro
                 if r is None:
                     self.ativo = False; break
                 feitos.append(r); self.avisar("agiu", r); self.memoria.fez(r); self.rastro = [*self.rastro, "esperei" if q == "esperar" else r][-VOLTAS:]; mostrou = r.startswith("mostrei"); self.mexidas += q not in ("anotar", "limpar", "escrever", "esperar", "achar", "numero") and not mostrou

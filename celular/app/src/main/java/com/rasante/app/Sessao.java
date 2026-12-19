@@ -37,11 +37,11 @@ public class Sessao extends Service implements Camada.Ouvinte, Ouvido.Ouvinte {
     static volatile boolean aberta, viva;      // `viva`: o serviço existe, aberto ou só ouvindo o nome
     private Chamado chamado; private Espera espera; private boolean acordado; /* quem abriu foi o assistente do computador */ private static String ouvirDe; private boolean nomePelaRede; static volatile boolean ouveNome;
     static volatile Sessao eu;
-    private static final Set<String> DESENHO = Set.of("estado", "legenda", "voar", "clicar", "rolar", "digitar", "perguntar", "responder", "escrever", "anotar", "limpar", "recado", "mirar", "voz", "config");
+    private static final Set<String> DESENHO = Set.of("estado", "legenda", "voar", "clicar", "rolar", "digitar", "perguntar", "responder", "escrever", "anotar", "limpar", "recado", "mirar", "voz", "config", "criar");
     private static final OkHttpClient REDE = new OkHttpClient.Builder().pingInterval(15, TimeUnit.SECONDS).connectTimeout(8, TimeUnit.SECONDS).readTimeout(0, TimeUnit.SECONDS).build();
 
     private final Handler h = new Handler(Looper.getMainLooper()); private Camada camada; private Ouvido ouvido; private WebSocket fio; private volatile boolean pendente; private boolean conectado, saindo; private Intent reabrir; private int tentou; private String pedido, gravada; private long ultimaArvore, avisouVoz = -99_999;
-    private ExecutorService maos, olhos, leitor; private Voz voz; private Boca boca;
+    private ExecutorService maos, olhos, leitor; private Voz voz; private Boca boca; private volatile android.net.Uri obra; private volatile String obraTipo = "image/png";
 
     static void fechar(Context c, String porque) { Sessao s = eu; if (s != null) s.h.post(() -> s.sair(porque)); }
 
@@ -139,7 +139,7 @@ public class Sessao extends Service implements Camada.Ouvinte, Ouvido.Ouvinte {
     private JSONObject ola() {
         Rect b = getSystemService(WindowManager.class).getMaximumWindowMetrics().getBounds(); JSONObject apps = new JSONObject(); PackageManager pm = getPackageManager();
         for (ResolveInfo r : pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)) try { String n = r.loadLabel(pm).toString(); if (!r.activityInfo.packageName.equals(getPackageName()) && !apps.has(n)) apps.put(n, r.activityInfo.packageName); } catch (JSONException ignora) { }
-        J jeito = new J(); for (String k : Guarda.JEITOS) jeito.put2(k, Guarda.jeito(this, k));
+        J jeito = new J(); for (String k : Guarda.JEITOS) jeito.put2(k, Guarda.jeito(this, k)); jeito.put2("so_eu", Guarda.soEu(this));
         JSONObject bat = null; try { bat = Bateria.conta(this); } catch (JSONException ignora) { }
         return o("ola").put2("jeito", jeito).put2("bateria", bat).put2("fechado", fechado()).put2("acordado", acordado).put2("versao", BuildConfig.VERSION_NAME).put2("codigo", BuildConfig.VERSION_CODE).put2("voz_em", voz == null ? -1 : voz.em()).put2("aparelho", Build.MANUFACTURER + " " + Build.MODEL).put2("android", Build.VERSION.SDK_INT).put2("tela", new org.json.JSONArray().put(b.width()).put(b.height())).put2("denso", getResources().getDisplayMetrics().density).put2("apps", apps);
     }
@@ -167,6 +167,7 @@ public class Sessao extends Service implements Camada.Ouvinte, Ouvido.Ouvinte {
             JSONObject m = new JSONObject(t); String q = m.getString("tipo");
             if (m.has("id")) { (q.equals("foto") ? olhos : maos).execute(() -> faz(m, q)); return; }
             if (q.equals("fechar")) { h.post(() -> sair(m.optString("texto"))); return; }
+            java.util.concurrent.BlockingQueue<String> g0 = segredo; if (g0 != null && q.equals("limpar") && !m.has("so")) g0.add("");      // o servidor largou o pedido: ninguém mais espera a senha
             if (q.equals("calar")) { if (ouvido != null) ouvido.calar(m.optBoolean("sim")); return; }
             if (q.equals("voz_dela")) { if (voz != null) voz.receber(m.getJSONArray("voz"), m.getLong("em")); return; }
             if (q.equals("jeito")) { org.json.JSONArray g = new org.json.JSONArray(); for (String k : Guarda.JEITOS) if (m.has(k) && Guarda.p(this).edit().putBoolean("jeito_" + k, m.getBoolean(k)).commit()) g.put(k); manda(o("guardei").put2("quais", g)); h.post(this::arrumarBoca); return; }
@@ -199,14 +200,68 @@ public class Sessao extends Service implements Camada.Ouvinte, Ouvido.Ouvinte {
                 case "abrir": r.put("n", p.mudancas.get()); erro = p.abrir(m.getString("o_que")); break;
                 case "trazer": r.put("ok", p.trazer(m.getString("u"))); break;
                 case "copiar": p.copiar(m.getString("texto")); break;
+                case "senha": erro = senha(p, m.optString("lugar"), m.optBoolean("guardada", true), m.optString("aviso"), r); break;
+                case "guardar": {      // a imagem que a ave acabou de criar: primeiro a galeria, depois a tela
+                    byte[] b = android.util.Base64.decode(m.getString("src"), android.util.Base64.DEFAULT); obraTipo = m.optString("mime", "image/png"); obra = Galeria.guardar(this, b, obraTipo, m.getString("nome"));
+                    if (ca != null) ca.diz(o("criar").put2("estado", "pronta").put2("arte", "imagem").put2("src", Galeria.leve(b, 1100)).put2("arquivo", obra.toString()).put2("mandar", true).put2("formato", m.optString("formato")).put2("texto", m.optString("texto")).put2("penas", m.optInt("penas")).put2("saldo", m.optInt("saldo")).put2("por", m.optString("por"))); tremer(); r.put("arquivo", obra.toString()); break;
+                }
                 case "mudou": { long fim = SystemClock.uptimeMillis() + m.optLong("espera"); while (p.mudancas.get() <= m.getInt("desde") && SystemClock.uptimeMillis() < fim) Thread.sleep(15); r.put("sim", p.mudancas.get() > m.getInt("desde")); break; }
                 case "arvore": p.assentar(m.optInt("desde", -1), m.optLong("mudar"), m.optLong("parar")); manda(p.arvore()); break;
                 default: erro = "não conheço " + q;
             }
-        } catch (JSONException | InterruptedException | RuntimeException e) { Log.w("Rasante", q, e); erro = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(); }
+        } catch (JSONException | InterruptedException | java.io.IOException | RuntimeException e) { Log.w("Rasante", q, e); erro = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage(); }
         finally { if (abriu) ca.fecharCaminho(); }
         if (erro != null && !erro.isEmpty()) r.put2("erro", erro); manda(r);
     }
+    // ── a senha: ela fala, o aparelho digita. Nem o servidor nem a IA veem
+    private volatile java.util.concurrent.BlockingQueue<String> segredo; private volatile boolean falaViva, resto; private volatile long calouEm = -99_999; private String posEm = ""; private long posQuando;      // esperando a senha: a fala vem para cá e não sai do aparelho («f…» falada, «e…» escrita, vazio: largou). `resto`: a frase que começou com a senha em aberto ainda não acabou
+    private static final long ESPERA_SENHA = 90_000, RESPIRA = 2500;      // quanto espera ela começar; quanto silêncio fecha a senha: quem soletra faz pausa, e o ouvido fecha a frase em meio segundo
+    private String senha(Piloto p, String lugar, boolean vale, String aviso, J r) throws InterruptedException {
+        if (!p.senhaEmFoco()) return "não há campo de senha em foco: toque no campo da senha e mande «senha» de novo";
+        String dono = p.dono(); if (!lugar.isEmpty() && !dono.equals(lugar) && !dono.startsWith("site:" + lugar + "|")) lugar = "";      // não é de quem o servidor disse: nem se usa a guardada, nem se guarda
+        boolean errou = !lugar.isEmpty() && lugar.equals(posEm) && SystemClock.uptimeMillis() - posQuando < 240_000; String s = vale && !errou ? Cofre.abrir(this, lugar) : null; boolean nova = s == null, guarda = false;
+        if (nova) {
+            java.util.concurrent.BlockingQueue<String> f = new java.util.concurrent.LinkedBlockingQueue<>(); String onde = nomeDoLugar(lugar), de = onde.isEmpty() ? "" : " de " + onde, pede = aviso + (errou ? "A senha guardada" + de + " não serviu: fale a certa." : "Fale a senha" + de + "."), depois = null; java.util.List<String> partes = new java.util.ArrayList<>();      // numa frase só: em voz alta sai só a primeira
+            if (falaViva) { long ate = SystemClock.uptimeMillis() + 3000; while (falaViva && SystemClock.uptimeMillis() < ate) Thread.sleep(50); Thread.sleep(900); }      // a frase que ela já tinha começado é pedido, não é a senha
+            segredo = f; boolean aqui = ouvido == null || ouvido.aqui();
+            h.post(() -> { if (ouvido != null) ouvido.estrito(false); if (boca != null) boca.falar(pede); if (camada != null) camada.diz(o("segredo").put2("sim", true)); if (camada != null) camada.diz(o("responder").put2("texto", pede + (aqui ? " Só este celular ouve: ela não vai para a IA." : " Ela não vai para a IA, mas neste celular quem escreve o que você fala é o Google: se preferir, digite.") + " Letra grande: «maiúscula M». Para eu guardar, termine com «e guarda».")); });
+            try {
+                long fim = SystemClock.uptimeMillis() + ESPERA_SENHA, ultima = 0;
+                while (s == null && !saindo) {
+                    String t = f.poll(150, TimeUnit.MILLISECONDS); long agora = SystemClock.uptimeMillis();
+                    if (t != null) {
+                        if (t.isEmpty()) break; boolean escrita = t.charAt(0) == 'e'; t = t.substring(1); String q = Ditada.ordem(t); if (q.equals("desiste")) break; if ("sair".equals(Local.entender(t, java.util.Map.of()))) { depois = t; break; }      // «Rasante, parar» vale sempre
+                        if (escrita) { Ditada.Dita d = Ditada.escrita(t); if (!d.senha().isEmpty()) { s = d.senha(); guarda = d.guarda(); } continue; }
+                        if (q.equals("de novo")) partes.clear(); else if (q.isEmpty()) partes.add(t); ultima = agora; fim = Math.max(fim, agora + (q.isEmpty() ? 30_000 : ESPERA_SENHA)); continue;
+                    }
+                    boolean quieta = !falaViva && agora - Math.max(ultima, calouEm) > RESPIRA, acabou = agora > fim && (quieta || agora > fim + 15_000);
+                    if (!partes.isEmpty() && (quieta || acabou)) { Ditada.Dita d = Ditada.ler(String.join(", ", partes)); partes.clear(); if (!d.senha().isEmpty()) { s = d.senha(); guarda = d.guarda(); break; } }      // a senha inteira, com as pausas dela
+                    if (acabou) break;
+                }
+            } catch (InterruptedException e) { h.post(() -> { if (!saindo && boca != null) boca.falar("Parei de ouvir a senha: não fale agora."); if (!saindo && camada != null) camada.diz(o("recado").put2("texto", "Parei de ouvir a senha: não fale agora")); }); throw e; }      // a internet caiu e voltou no meio
+            finally { resto = falaViva || SystemClock.uptimeMillis() - calouEm < 1500; segredo = null; if (resto && !falaViva) h.postDelayed(() -> resto = false, 2000); h.post(() -> { if (camada != null) { camada.diz(o("segredo").put2("sim", false)); camada.diz(o("limpar")); } }); }
+            if (depois != null) { String t = depois; resto = false; h.postDelayed(() -> frase(t), 150); }
+            if (s == null) return "ela não disse a senha: pare aqui com «pronto Quando quiser, diga: coloca a senha». Não peça a senha: o que ela dissesse agora viria para você";
+        }
+        for (long ate = SystemClock.uptimeMillis() + 1500; !mesmo(p.dono(), dono); Thread.sleep(60)) if (SystemClock.uptimeMillis() > ate) return "não preenchi: a tela mudou enquanto ela falava. Volte ao campo da senha e mande «senha» de novo";      // ela demorou, e o campo em foco pode ser o de outro aplicativo
+        String e = p.porSenha(s); if (!e.isEmpty()) return e; String l = lugar, valor = s;
+        posEm = nova ? "" : l; posQuando = SystemClock.uptimeMillis(); if (guarda) { boolean g = Cofre.guardar(this, l, valor); h.post(() -> { if (camada != null) camada.diz(o("recado").put2("texto", g ? "Senha guardada neste celular" : "Não consegui guardar a senha")); }); }
+        r.put2("de", nova ? "falada" : "guardada"); return "";
+    }
+    /** O campo ainda é do mesmo dono? A barra do navegador some quando a página rola: sem endereço para ler, vale o mesmo navegador. */
+    private static boolean mesmo(String a, String b) { return a.equals(b) || a.startsWith("site:") && b.equals("web:" + a.substring(a.indexOf('|') + 1)) || b.startsWith("site:") && a.equals("web:" + b.substring(b.indexOf('|') + 1)); }
+    private String nomeDoLugar(String l) { if (!l.startsWith("app:")) return l; try { PackageManager pm = getPackageManager(); return pm.getApplicationLabel(pm.getApplicationInfo(l.substring(4), 0)).toString(); } catch (PackageManager.NameNotFoundException e) { return ""; } }
+    /** «Esquece a senha do Instagram», «quais senhas você guardou?»: respondido aqui mesmo. */
+    private boolean dasSenhas(String t) {
+        Ditada.Sobre q = Ditada.sobre(t); if (q == null) return false; java.util.Set<String> tem = Cofre.lugares(this); java.util.List<String> nomes = new java.util.ArrayList<>(), foi = new java.util.ArrayList<>(); for (String x : tem) nomes.add(nomeDoLugar(x)); String d = nomes.isEmpty() ? "Não guardei nenhuma senha." : "Guardei senha de: " + String.join(", ", nomes) + ".";
+        if (q.que().equals("todas") || q.que().equals("de")) {
+            for (String x : tem) if (q.que().equals("todas") || (Nome.liso(nomeDoLugar(x)) + " " + Nome.liso(x)).replaceAll("[^a-z0-9 ]", "").contains(q.onde())) { foi.add(nomeDoLugar(x)); Cofre.esquecer(this, x); }
+            if (foi.isEmpty() && !q.certo()) return false;      // «tira a senha do PDF»: é um pedido, e a IA faz
+            d = foi.isEmpty() ? "Não tenho senha guardada disso. " + d : "Esqueci a senha de " + String.join(", ", foi) + ".";
+        } else if (q.que().equals("qual") && !nomes.isEmpty()) d += " Diga «esquece a senha de» e o nome.";
+        String diz = d; if (camada != null) camada.diz(o("responder").put2("texto", diz)); if (boca != null) boca.falar(diz); return true;
+    }
+
     /** Um toque leve na mão de quem segura: ele apertou alguma coisa. */
     private void tremer() { try { getSystemService(android.os.Vibrator.class).vibrate(android.os.VibrationEffect.createPredefined(android.os.VibrationEffect.EFFECT_TICK)); } catch (RuntimeException ignora) { } }
     /** A ave voa até lá, e só então o dedo toca. */
@@ -216,22 +271,30 @@ public class Sessao extends Service implements Camada.Ouvinte, Ouvido.Ouvinte {
     @Override public void acao(String a) {
         if (boca != null) boca.calar();
         if (a.equals("sair")) { sair(""); return; } if (a.equals("configurar")) { startActivity(new Intent(this, Painel.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return; }
+        java.util.concurrent.BlockingQueue<String> g = segredo; if (g != null) { if (a.startsWith("pedido:")) { g.add("e" + a.substring(7)); return; } if (a.equals("parar") || a.equals("nao")) g.add(""); }      // escrita na nossa caixa: também não sai daqui; e o botão de parar solta a espera
+        if (a.equals("obra-fechada")) return;
+        if (a.equals("abrir-obra") || a.equals("mandar-obra")) {      // a folha da ave fica por cima de tudo: sai da frente antes de o outro aplicativo abrir
+            if (camada != null) camada.diz(o("limpar").put2("so", "obra")); if (obra != null) try { startActivity(a.equals("abrir-obra") ? Galeria.ver(obra, obraTipo) : Galeria.mandar(this, obra, obraTipo)); } catch (RuntimeException e) { Log.w("Rasante", "obra", e); avisa("Não consegui abrir. Ela está na galeria, no álbum Rasante."); } return;
+        }
         if (a.startsWith("copiar-folha:")) { Piloto p = Piloto.eu; if (p != null) p.copiar(a.substring(13)); return; }
         manda(a.startsWith("pedido:") ? o("pedido").put2("texto", a.substring(7)) : o("acao").put2("acao", a));
     }
     @Override public void toque(long quando) { Piloto p = Piloto.eu; if (p != null && !p.foiNosso(quando)) manda(o("toque")); }
 
     // ── o que a pessoa fala ──
-    @Override public void parcial(String t) { if (camada != null) camada.diz(o("legenda").put2("texto", t).put2("fim", false)); }
-    @Override public void frase(String t) { if (camada != null) camada.diz(o("legenda").put2("texto", t).put2("fim", true)); if (!conectado) { semRede(t); return; } respondeu = false; manda(o("fala").put2("texto", t)); vigiaResposta(); }
+    @Override public boolean secreta() { return segredo != null || resto; }
+    @Override public void parcial(String t) { if (secreta()) { if (camada != null) camada.diz(o("legenda").put2("texto", "•".repeat(Math.max(3, Math.min(14, t.length())))).put2("fim", false)); return; } if (camada != null) camada.diz(o("legenda").put2("texto", t).put2("fim", false)); }
+    @Override public void frase(String t) { java.util.concurrent.BlockingQueue<String> g = segredo; if (g != null) { if (camada != null) camada.diz(o("legenda").put2("texto", "••••••").put2("fim", true)); g.add("f" + t); return; }
+        if (resto) { resto = false; if (camada != null) camada.diz(o("limpar").put2("so", "legenda")); return; }      // começou com a senha em aberto: não vira pedido
+        if (dasSenhas(t)) return; if (camada != null) camada.diz(o("legenda").put2("texto", t).put2("fim", true)); if (!conectado) { semRede(t); return; } respondeu = false; manda(o("fala").put2("texto", t)); vigiaResposta(); }
     private void arrumarBoca() { boolean q = Guarda.jeito(this, "falar"); if (q && boca == null && !saindo && camada != null) boca = new Boca(this); else if (!q && boca != null) { boca.fechar(); boca = null; } }
     @Override public boolean ecoa() { Boca b = boca; return b != null && b.ecoa(); }
     @Override public boolean repete(String t) { Boca b = boca; return b != null && b.repete(t); }
     @Override public void interrompeu() { if (boca != null) boca.calar(); }
     /** Conversa por perto: some da tela sem virar pedido. Um aviso curto, de vez em quando: se era ela, precisa saber que deve repetir. */
     @Override public void outraVoz(boolean curta) { manda(o("outra_voz")); if (camada == null) return; camada.diz(o("limpar").put2("so", "legenda")); long t = SystemClock.uptimeMillis(); if (!curta && t - avisouVoz > 12_000) { avisouVoz = t; camada.diz(o("recado").put2("texto", "Ouvi outra voz")); } }
-    @Override public void respirou(String t) { manda(o("respiro").put2("texto", t)); }
-    @Override public void falando(boolean sim) { manda(o("falando").put2("sim", sim)); }
+    @Override public void respirou(String t) { if (secreta()) return; manda(o("respiro").put2("texto", t)); }
+    @Override public void falando(boolean sim) { falaViva = sim; if (!sim) { calouEm = SystemClock.uptimeMillis(); if (resto) h.postDelayed(() -> resto = false, 2000); } manda(o("falando").put2("sim", sim)); }
     @Override public void volume(float v, float g, float a) { if (camada != null && v > .015f) camada.diz(o("voz").put2("volume", v).put2("graves", g).put2("agudos", a)); }
     @Override public void avisa(String t) { if (camada == null) return; camada.diz(o("recado").put2("texto", t).put2("fica", true)); h.postDelayed(() -> { if (camada != null) camada.diz(o("recado").put2("texto", "")); }, 7000); }
     @Override public void erro(String porque, boolean grave) { if (camada != null) camada.diz(o("responder").put2("texto", "Não estou ouvindo: " + porque + ". Você pode digitar o pedido.")); }

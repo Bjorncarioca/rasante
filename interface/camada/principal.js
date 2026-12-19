@@ -14,7 +14,8 @@ const gravar = (c) => { cfg = { ...PADRAO, ...c }; fs.mkdirSync(path.dirname(arq
 // ── a camada ──
 function criarCamada() {
   win = new BrowserWindow({
-    ...(MAC ? { type: 'panel', enableLargerThanScreen: true } : {}), show: false, transparent: true, frame: false, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, focusable: false, hasShadow: false, roundedCorners: false,
+    // «toolbar» no Windows: o Chrome, o Edge e os parecidos acham que uma janela comum deste tamanho os cobre, escondem a página e param de redesenhar (19/12/2026: a senha entrava, e a foto mostrava o campo vazio). Janela de ferramenta não conta
+    ...(MAC ? { type: 'panel', enableLargerThanScreen: true } : process.platform === 'win32' ? { type: 'toolbar' } : {}), show: false, transparent: true, frame: false, resizable: false, movable: false, minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, focusable: false, hasShadow: false, roundedCorners: false,
     backgroundColor: '#00000000', title: 'Rasante', icon: path.join(RAIZ, 'marca/oficial/rasante.ico'),
     webPreferences: { preload: path.join(__dirname, 'ponte.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' },
   });
@@ -24,6 +25,7 @@ function criarCamada() {
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.on('close', (e) => { if (!app.encerrando) e.preventDefault(); });
+  for (const [q, sim] of [['focus', true], ['blur', false]]) win.on(q, () => { if (digitando) mandar({ tipo: 'teclado', ligado: sim }); });      // deixou a caixa aberta e foi para outra janela: o teclado já não é nosso, e ele volta a trabalhar. Clicou de novo na caixa: ele espera
   win.loadFile(path.join(__dirname, 'camada.html'));
   posicionar();
 }
@@ -161,7 +163,7 @@ function pedir(texto, rotina) {                                  // `rotina`: s�
 let sozinho = null, estadoDele = '', cheia = false, voltaPainel = false, fechaDepois = null;
 const criarSozinho = () => require('./sozinho.js')({
   pasta: PASTA, mandar: mandarJa, painel: aosPaineis, ligarMotor, mudou: () => paraMotor(),
-  situacao: () => ({ aberto, ocupado: aberto && ['pensando', 'agindo', 'perguntando', 'pausado', 'digitando'].includes(estadoDele) || vivo(wche) || !!sozinha, motor: !!linha, trancado: powerMonitor.getSystemIdleState(60) === 'locked', parada: powerMonitor.getSystemIdleTime(), cheia }),
+  situacao: () => ({ aberto, ocupado: aberto && ['pensando', 'agindo', 'perguntando', 'pausado'].includes(estadoDele) || digitando && win.isFocused() || vivo(wche) || !!sozinha, motor: !!linha, trancado: powerMonitor.getSystemIdleState(60) === 'locked', parada: powerMonitor.getSystemIdleTime(), cheia }),
   acabou: ({ quem, fim, abriu, mostrou }) => {                   // abriu só para isso? Fecha sozinho: dá tempo de ler, e o microfone não fica aberto à toa. Se ela falar, o voo passa a ser dela
     if (voltaPainel && quem === 'painel' && vivo(wcfg)) { voltaPainel = false; setTimeout(() => vivo(wcfg) && !mostrou && (wcfg.restore(), wcfg.showInactive()), 900); } voltaPainel = false;
     if (abriu) { clearTimeout(fechaDepois); fechaDepois = setTimeout(() => { fechaDepois = null; fechar(); }, mostrou ? 60000 : fim === 'feito' ? 3500 : 9000); }
@@ -187,9 +189,10 @@ function semRotina(nome) {                                       // a rotina nã
 }
 function teclado(sim) {                                          // só no modo de digitar a camada recebe o teclado; no resto do tempo ele é do programa da pessoa
   if (digitando === sim) return;
-  digitando = sim; win.setFocusable(sim);
-  if (sim) win.focus(); else win.blur();
-  win.setAlwaysOnTop(true, 'screen-saver'); mandar({ tipo: 'teclado', ligado: sim });
+  digitando = sim; const janelas = process.platform === 'win32';
+  if (!sim && janelas) win.setAlwaysOnTop(false);                // o Windows entrega o teclado à janela logo abaixo desta: por um instante ela fica no topo das comuns, e a de baixo é a da pessoa, não a barra de tarefas nem um painel flutuante. Passando por outra no caminho, o navegador volta sem teclado no campo
+  win.setFocusable(sim); if (sim) win.focus(); else if (!janelas) win.blur();      // no Windows, deixar de aceitar o teclado já o solta; um segundo `blur` o tiraria de quem acabou de receber
+  win.setAlwaysOnTop(true, 'screen-saver'); if (!sim && janelas) mandar({ tipo: 'foco' }); mandar({ tipo: 'teclado', ligado: sim });
 }
 
 ipcMain.on('solido', (e, s) => { if (vivo(wche) && e.sender === wche.webContents) { wche.setIgnoreMouseEvents(!s, { forward: true }); return; } if (s && Date.now() < voando) return; if (s !== solido) { solido = s; win.setIgnoreMouseEvents(!s, { forward: true }); } });
@@ -312,7 +315,7 @@ function configurar(aba) {
 function chegada(so = '') {
   if (vivo(wche)) { wche.webContents.send('msg', { tipo: 'parte', so }); wche.show(); wche.focus(); return; } if (aberto) fechar(); if (vivo(wcfg)) wcfg.minimize();      // a ave conversa por cima da tela dela, não dentro de uma janela nossa
   gravar({ ...cfg, passeio: 1, chegada: { ...cfg.chegada, vista: true, aberta: !so && !cfg.chegada.feita } }); const b = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds;
-  wche = new BrowserWindow({ ...b, show: false, transparent: true, frame: false, resizable: false, movable: false, maximizable: false, fullscreenable: false, hasShadow: false, roundedCorners: false, backgroundColor: '#00000000', title: 'Conhecer o Rasante', icon: path.join(RAIZ, 'marca/oficial/rasante.ico'), webPreferences: { preload: path.join(__dirname, 'ponte.js'), contextIsolation: true, sandbox: true, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' } });
+  wche = new BrowserWindow({ ...b, show: false, ...(process.platform === 'win32' ? { opacity: .998 } : {}), transparent: true, frame: false, resizable: false, movable: false, maximizable: false, fullscreenable: false, hasShadow: false, roundedCorners: false, backgroundColor: '#00000000', title: 'Conhecer o Rasante', icon: path.join(RAIZ, 'marca/oficial/rasante.ico'), webPreferences: { preload: path.join(__dirname, 'ponte.js'), contextIsolation: true, sandbox: true, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' } });
   wche.setAlwaysOnTop(true, 'screen-saver'); wche.setIgnoreMouseEvents(true, { forward: true });      // fora dos cartões, o computador continua dela
   wche.webContents.setWindowOpenHandler(() => ({ action: 'deny' })); wche.webContents.on('will-navigate', (e) => e.preventDefault()); wche.loadFile(path.join(__dirname, 'chegada.html'), { hash: so }); wche.once('ready-to-show', () => { if (vivo(wche)) { wche.show(); wche.focus(); } });
   mandarJa({ tipo: 'chegada', aberta: true }); wche.on('blur', () => capturando && capturar(false)); wche.on('closed', () => { capturando && capturar(false); mandar({ tipo: 'chegada', aberta: false }); wche = null; if (!app.encerrando && cfg.chegada.aberta) gravar({ ...cfg, chegada: { ...cfg.chegada, aberta: false } }); });      // fechou por querer; se foi o aplicativo que saiu no meio (o Mac pede isso nas licenças), ela volta de onde parou

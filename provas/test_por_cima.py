@@ -132,6 +132,18 @@ class Autonomia(unittest.TestCase):
     def test_rodeio_volta_uma_vez_e_ele_faz(self):
         ia = test_base.Ia({"acao": "perguntar", "diz": "Qual das duas janelas?"}, [{"acao": "tecla", "tecla": "Tab"}, self.P]); q, t, _ = self.voar(ia, [["vai para a outra janela"]]); self.assertNotIn("pergunta_aberta", q); self.assertIn("Não pergunte", ia.ouviu[1]); self.assertEqual(len(t.feito), 1)
 
+    def test_pronto_calado_depois_do_sim_ou_do_nao_dela_esta_certo(self):
+        """A cobrança dizia «a última ação não deu certo: faça o pedido agora» depois de um pagamento que tinha dado certo."""
+        X = {"acao": "clicar", "x": 1, "y": 1, "alvo": "Pagar agora"}
+        for resposta, feito in (("pode", ["clique"]), ("não", [])):
+            ia = test_base.Ia(X, self.P, X, self.P); q, t, _ = self.voar(ia, [["resolve essa conta"], [resposta]], tela=test_base.Falso("Pagar agora")); self.assertEqual((t.feito, len(ia.ouviu)), (feito, 2), resposta); self.assertNotIn("faça o pedido agora", " ".join(ia.ouviu))
+        ia = test_base.Ia(self.P); self.voar(ia, [["obrigado, era isso mesmo"]]); self.assertEqual(len(ia.ouviu), 1, "agradeceu: não há o que cobrar")
+        ia = test_base.Ia(self.P, {"acao": "pronto", "diz": "Não dá."}); self.voar(ia, [["cria uma imagem"]]); self.assertEqual(len(ia.ouviu), 2); self.assertIn("não fez nada", ia.ouviu[1])
+
+    def test_nao_clica_em_mostrar_senha(self):
+        X = {"acao": "clicar", "x": 1, "y": 1, "alvo": "Mostrar senha"}; antes = test_base.Voo.senha; test_base.Voo.senha = lambda s: ("", True); self.addCleanup(setattr, test_base.Voo, "senha", antes)
+        for fala, feito in (("entra no site", []), ("mostra a senha", ["clique"])): _, t, _ = self.voar(test_base.Ia(X, {"acao": "pronto", "diz": "Fim."}), [[fala]], tela=test_base.Falso("Mostrar senha")); self.assertEqual(t.feito, feito, fala)
+
     def test_insistiu_pergunta(self):
         ia = test_base.Ia({"acao": "perguntar", "diz": "Qual das duas?"}, {"acao": "perguntar", "diz": "Qual das duas?"}); q, *_ = self.voar(ia, [["abre a janela"]]); self.assertEqual(q.count("pergunta_aberta"), 1); self.assertEqual(len(ia.ouviu), 2)
 
@@ -139,7 +151,7 @@ class Autonomia(unittest.TestCase):
         for d in ("Para quem eu envio?", "Qual valor do Pix?", "Posso apagar os três?", "Qual a senha do site?", "Publico no Instagram agora?"): ia = test_base.Ia({"acao": "perguntar", "diz": d}); q, *_ = self.voar(ia, [["faz aquilo"]]); self.assertIn("pergunta_aberta", q, d); self.assertEqual(len(ia.ouviu), 1, d)
 
     def test_cada_pedido_tem_a_sua_vez(self):
-        ia = test_base.Ia({"acao": "perguntar", "diz": "Qual?"}, self.P, {"acao": "perguntar", "diz": "Qual?"}, self.P); q, *_ = self.voar(ia, [["abre a janela"], ["fecha a outra"]]); self.assertNotIn("pergunta_aberta", q); self.assertEqual(len(ia.ouviu), 4)
+        P = {"acao": "pronto", "diz": "Não há outra aberta."}; ia = test_base.Ia({"acao": "perguntar", "diz": "Qual?"}, P, {"acao": "perguntar", "diz": "Qual?"}, P); q, *_ = self.voar(ia, [["abre a janela"], ["fecha a outra"]]); self.assertNotIn("pergunta_aberta", q); self.assertEqual(len(ia.ouviu), 4)
 
     def test_autonomia_so_confirma_dinheiro(self):
         X = {"acao": "clicar", "x": 1, "y": 1, "alvo": "Excluir cliente"}; q, t, _ = self.voar(test_base.Ia(X, self.P), [["arruma os cadastros"]], livre=True, tela=test_base.Falso("Excluir cliente")); self.assertNotIn("pergunta", q); self.assertEqual(t.feito, ["clique"])

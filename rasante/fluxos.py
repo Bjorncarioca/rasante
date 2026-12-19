@@ -84,6 +84,8 @@ class Corrida:
     def _ordem(self, f):
         """Roda `f(voo)` entre um pedido e outro, na linha das mãos. Devolve o que ela devolver."""
         self._aberto(); self.veio.clear(); self.m.voo.ordem = f; r = self._ate(lambda: next((x for x in self.veio if x[0] in self.FIM), None), 60)
+        if r is None and self.m.voo:                           # passou do tempo: a etapa que ninguém espera mais não se faz depois, sozinha
+            self.m.voo.ordem = None
         if r is None or r[0] != "ordem":
             self._reclama(r)
         if isinstance(r[1], Exception):
@@ -149,7 +151,8 @@ class Corrida:
         self.lidos.append((o or "página aberta", t)); return t[:CABE]
 
     def _perguntar(self, n):
-        self._aberto(); self.resposta.clear(); self.esperando = True; t = self._troca(n.get("texto")) or "Posso continuar?"
+        self._aberto(); self._ate(lambda: None if getattr(self.m, "digitando", False) else True, 60)      # a pergunta tiraria a caixa dela no meio da palavra, e o que ela já digitava viraria a resposta
+        self.resposta.clear(); self.esperando = True; t = self._troca(n.get("texto")) or "Posso continuar?"
         try:
             self.m._estado("perguntando"); self.m.canal.enviar("perguntar", texto=t, segundos=self.RESPONDE); self.m._dizer(t + " Diga sim, ou não."); r = self._ate(lambda: self.resposta[-1] if self.resposta else None, self.RESPONDE)
         finally:

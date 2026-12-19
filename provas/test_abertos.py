@@ -100,6 +100,17 @@ class Tela(unittest.TestCase):
 
     def tearDown(self): tw.u32, tw.para_frente, tw.janelas, tw.escondida, tw.classe, tw._enviar = self.antes
 
+    @unittest.skipUnless(sys.platform == "win32", "foco do Windows")
+    def test_a_caixa_fechou_o_teclado_volta_para_onde_ela_estava(self):
+        """4 = o painel do Rasante, 5 = a camada, 6 = fixada por cima, 7 e 8 = comuns, 9 = barra de tarefas, 10 = minimizada, 11 = não recebe teclado."""
+        jeito = {6: 8, 11: 0x08000000}; ordem = [5, 6, 11, 10, 7, 8]; tw.janelas = lambda: dict.fromkeys(ordem, "x"); tw.u32.IsIconic, tw.u32.GetWindowLongW = lambda h: h == 10, lambda h, q: jeito.get(h, 0)
+        for agora, dela, quer in ((9, None, 7), (9, 8, 7), (6, 7, 7), (8, None, 8), (7, 6, 6), (6, 6, 6), (9, 99, 7)): self.frente = agora; tw.devolver_foco(5, dela); self.assertEqual(self.frente, quer, (agora, dela))
+        ordem.insert(0, 4); self.frente = 4; self.assertFalse(tw.devolver_foco(5)); self.assertEqual(self.frente, 4, "ela estava no nosso painel: fica nele"); ordem.clear(); self.frente = 9; self.assertFalse(tw.devolver_foco(5))
+
+    def test_a_janela_em_que_ela_esta(self):
+        donos = {1: 70, 2: 70, 5: 50}; tw.u32.GetWindowThreadProcessId = lambda h, p: setattr(p._obj, "value", donos[h]); self.t.camada = lambda: 50; vez = lambda h, *ts: [setattr(self, "frente", h), *(self.t._lembrar(x) for x in ts)] and self.t.dela
+        self.assertEqual([vez(1, 0, .1), vez(1, .3), vez(5, .4, .9, 2), vez(2, 2.1, 2.2), vez(1, 2.3), vez(2, 3, 3.3)], [None, 1, 1, 1, 1, 2])
+
     def test_site_aberto_so_troca_de_aba(self):
         self.assertTrue(self.t.ir_para_site("youtube")); self.assertEqual((self.frente, self.escolhidas, self.env, self.vistos), (7, ["g1"], [], [("pousar", 140, 25)])); self.assertFalse(self.t.ir_para_site("gmail"))
 

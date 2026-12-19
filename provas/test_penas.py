@@ -1,5 +1,5 @@
 """As Penas: a carteira, a oficina e o que se pede falando. python -X utf8 -m unittest provas/test_penas.py"""
-import os, sys, tempfile, threading, time, unittest
+import base64, json, os, sys, tempfile, threading, time, unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from rasante import cerebro as ce, penas as pn, reflexos as r
 
@@ -122,20 +122,85 @@ class Compra(unittest.TestCase):
         self.assertTrue(all(v[2] == "Bearer jwt-de-prova" for v in vistos if v[0] == "GET")); n = len(vistos); reg(nome="Ana", email="ana@x.com", cpf=None, telefone=None, valor=27.0, data=dia, pid="pay_1", forma="pix", pacote="300"); self.assertEqual([v[0] for v in vistos[n:]], ["GET"], "a mesma venda não entra duas vezes")
 
 
+class PelaAssinatura(unittest.TestCase):
+    """O dono do servidor cria pela assinatura dele; o público, em Penas (19/12/2026)."""
+
+    def setUp(self):
+        self.pasta = tempfile.mkdtemp(); self.arq = os.path.join(self.pasta, "a.json"); self.a = pn.Assinatura(self.arq); self.respostas, self.pediu = {}, []
+        self.a._pedir = lambda porta, t, f, ex: self.pediu.append((porta, t, f, list(ex))) or self.responde(porta)
+
+    def responde(self, porta):
+        r = self.respostas.get(porta, {"ok": True, "dados_base64": base64.b64encode(self.imagem(1344, 756)).decode()})
+        if isinstance(r, Exception): raise r
+        return r
+
+    @staticmethod
+    def imagem(l, a):
+        import io
+        from PIL import Image
+        b = io.BytesIO(); Image.new("RGB", (l, a), "#345").save(b, "WEBP"); return b.getvalue()
+
+    def grava(self, **k): json.dump({"donos": ["cel"], "portas": {"gemini": "/g", "chatgpt": "/c"}, **k}, open(self.arq, "w"))
+
+    def test_so_quem_esta_na_lista(self):
+        self.assertFalse(self.a.vale("cel")); self.grava(); self.assertEqual([self.a.vale(*q) for q in (("cel",), ("outro",), ("pessoa", "cel"), ("", None), ())], [True, False, True, False, False])
+        self.assertFalse(pn.Assinatura("").vale("cel")); self.grava(portas={}); self.assertFalse(self.a.vale("cel")); open(self.arq, "w").write("{torto"); self.assertFalse(self.a.vale("cel"))
+
+    def test_um_falhou_o_outro_faz_e_nunca_a_api(self):
+        self.grava(); self.assertEqual(self.a.criar("x", "16:9")[1:], ("image/jpeg", "Gemini")); self.assertEqual(self.a.criar("x", "16:9", motor="chatgpt")[2], "ChatGPT")
+        self.respostas = {"/g": {"erro": "sem_cota", "motivo": "a cota acabou"}}; self.assertEqual(self.a.criar("x", "16:9")[2], "ChatGPT"); self.respostas["/c"] = OSError("fora")
+        with self.assertRaises(RuntimeError) as e: self.a.criar("x", "16:9")
+        self.assertEqual(str(e.exception), "Gemini: a cota acabou; ChatGPT: não respondeu")
+
+    def test_na_proporcao_pedida(self):
+        import io
+        from PIL import Image
+        for tem, formato, sai in (((1536, 1024), "16:9", (1536, 864)), ((1024, 1536), "9:16", (864, 1536)), ((1344, 756), "16:9", (1344, 756)), ((1000, 1010), "1:1", (1000, 1010)), ((1600, 900), "1:1", (900, 900))):
+            b, mime = pn.no_formato(self.imagem(*tem), formato); self.assertEqual((Image.open(io.BytesIO(b)).size, b[:2], mime), (sai, b"\xff\xd8", "image/jpeg"), (tem, formato))
+
+    def test_na_oficina(self):
+        self.grava(); api = []; o = pn.Oficina("", {"imagem": lambda *a, **k: api.append(a) or (b"x", "image/png", .04)}, self.a); pasta = os.path.join(self.pasta, "cel")
+
+        def espera(n, quem):
+            fim = time.time() + 5
+            while (p := o.ver(n, quem))["estado"] == "criando" and time.time() < fim: time.sleep(.01)
+            return p
+        p = espera(o.comecar(pasta, "cel", "imagem", "uma ave", "9:16", [b"\xff\xd8"], "chatgpt")["id"], "cel"); self.assertEqual((p["estado"], p["penas"], p["por"], p["saldo"], api), ("pronta", 0, "ChatGPT", 0, [])); self.assertEqual(pn.Carteira(pasta).linhas(), [], "nem reserva, nem estorno"); self.assertEqual(self.pediu[0][3], [b"\xff\xd8"])
+        self.assertEqual(espera(o.comecar(pasta, "pessoa", "imagem", "uma ave", "1:1", aparelho="cel")["id"], "pessoa")["por"], "Gemini", "entrou na conta: continua sendo o aparelho dele")
+        with self.assertRaises(pn.SemPenas): o.comecar(pasta, "outro", "imagem", "uma ave", "1:1")
+        with self.assertRaises(pn.SemPenas): o.comecar(pasta, "cel", "video", "uma ave", "16:9")
+        self.respostas = {"/g": OSError(), "/c": OSError()}; p = espera(o.comecar(pasta, "cel", "imagem", "uma ave", "16:9")["id"], "cel"); self.assertEqual((p["estado"], "não respondeu" in p["erro"], api), ("falhou", True, []))
+
+    def test_qual_ela_pediu(self):
+        for f, m in (("cria com o nano banana uma ave", "gemini"), ("usa o Gemini", "gemini"), ("gera pelo chat gpt", "chatgpt"), ("faz com a ImageGen", "chatgpt"), ("cria uma ave", ""), (None, "")): self.assertEqual(pn.motor_pedido(f), m, f)
+        self.assertEqual((pn.custo(0, 9, "Gemini"), pn.custo(5, 9), pn.custo(1, 9)), ("foi pela assinatura do Gemini, sem gastar Penas", "custou 5 Penas, sobraram 9", "custou 1 Pena, sobraram 9"))
+
+
 class Falas(unittest.TestCase):
     def test_o_que_ela_diz(self):
         for f, e in (("Beleza, cria uma imagem de uma ave planando sobre Belo Horizonte", ("imagem", "uma ave planando sobre Belo Horizonte", "16:9")), ("faz um vídeo vertical de um gato dançando", ("video", "um gato dançando", "9:16")),
-                     ("gera uma imagem quadrada do logo do café", ("imagem", "logo do café", "1:1")), ("desenha uma ilustração pro story mostrando a obra", ("imagem", "a obra", "9:16"))):
+                     ("gera uma imagem quadrada do logo do café", ("imagem", "logo do café", "1:1")), ("desenha uma ilustração pro story mostrando a obra", ("imagem", "a obra", "9:16")), ("cria uma imagem de thumbnail de um gato astronauta", ("imagem", "thumbnail de um gato astronauta", "16:9"))):
             c = r.criar(f); self.assertEqual((c["tipo"], c["texto"], c["formato"]), e, f)
-        for f in ("faz uma foto da tela", "faz uma imagem disso", "cria uma pasta nova", "abre a imagem", "manda a foto pro Marcelo", "cria uma imagem"): self.assertIsNone(r.criar(f), f)
+        for f in ("faz uma foto da tela", "faz uma imagem disso", "cria uma pasta nova", "abre a imagem", "manda a foto pro Marcelo", "cria uma imagem", "cria uma imagem de thumbnail", "gera uma imagem de stand e meio", "faz uma arte para post", "cria uma imagem de capa para o vídeo"): self.assertIsNone(r.criar(f), f)      # 19/12/2026: «de thumbnail» diz para que serve, não o que mostra; o assunto quem acha é a IA
 
     def test_a_ia_pede_com_uma_linha(self):
         self.assertEqual(ce.ler_linha("criar imagem 9:16 uma ave sobre a cidade"), {"acao": "criar", "tipo": "imagem", "formato": "9:16", "texto": "uma ave sobre a cidade"})
         self.assertEqual(ce.ler_linha("criar vídeo um gato")["tipo"], "video"); self.assertIsNone(ce.ler_linha("criar foto x")); self.assertIsNone(ce.ler_linha("criar imagem ab"))
 
-    def test_celular_nao_oferece(self):
+    def test_a_tela_e_a_anterior_de_exemplo(self):
+        for l, usa in (("usando a tela: a logo no canto", ["tela"]), ("usando a anterior: mais clara", ["anterior"]), ("usando a anterior e a tela: põe a logo", ["anterior", "tela"]), ("Usando a tela e a anterior : x y", ["anterior", "tela"])):
+            a = ce.ler_linha("criar imagem 16:9 " + l); self.assertEqual((a["usando"], a["formato"]), (usa, "16:9"), l); self.assertNotIn("usando", a["texto"].lower())
+        self.assertNotIn("usando", ce.ler_linha("criar imagem 16:9 uma pessoa usando a tela do computador"))      # só com os dois-pontos é exemplo
+        self.assertEqual(ce.ler_linha("criar imagem 1:1 usando a tela verde um gato")["texto"], "usando a tela verde um gato")
+
+    def test_o_celular_oferece_do_jeito_dele(self):
         from rasante import celular
-        self.assertNotIn("criar imagem", celular._instrucoes()); self.assertIn("criar imagem", ce.SISTEMA)
+        s = celular._instrucoes(); self.assertIn("criar imagem 16:9|9:16|1:1 usando a tela:", s); self.assertIn("Nunca abra Canva, Gemini, ChatGPT", s); self.assertNotIn("criar imagem|video", s); self.assertNotIn("usando a tela:", ce.SISTEMA, "o computador ainda não manda a tela de exemplo")
+
+    def test_os_exemplos_vao_no_pedido(self):
+        foi = []; antes = pn._pedir; self.addCleanup(setattr, pn, "_pedir", antes); pn._pedir = lambda m, u, k, corpo=None, **x: foi.append(corpo) or {"data": [{"b64_json": base64.b64encode(b"\x89PNGx").decode()}], "usage": {"cost": .04}}
+        pn.criar_imagem("uma ave", "1:1", "k"); self.assertNotIn("input_references", foi[0])
+        pn.criar_imagem("uma ave", "1:1", "k", exemplos=[b"\xff\xd8j", b"\x89PNG"]); self.assertEqual([x["image_url"]["url"].split(";")[0] for x in foi[1]["input_references"]], ["data:image/jpeg", "data:image/png"])
 
 
 if __name__ == "__main__":

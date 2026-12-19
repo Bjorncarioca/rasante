@@ -42,7 +42,7 @@ class Caminhos(unittest.TestCase):
         self.roda(tela, ia, "Beleza, entra nas minhas compras, por favor", h=h); self.assertEqual((tela.feito, tela.onde, ia.ouviu), (["Mais", "Minhas compras"], "compras", []))
 
     def test_o_site_mudou_a_ia_assume_e_ele_desaprende(self):
-        h = cd.Habitos(); self.ensina(h); tela, ia = Site(), Ia(fim()); tela.TELAS = {**Site.TELAS, "menu": {"Pedidos": "compras"}}; self.roda(tela, ia, "entra nas minhas compras", h=h)
+        h = cd.Habitos(); self.ensina(h); tela, ia = Site(), Ia({"acao": "pronto", "diz": "Não achei Compras no menu."}); tela.TELAS = {**Site.TELAS, "menu": {"Pedidos": "compras"}}; self.roda(tela, ia, "entra nas minhas compras", h=h)
         self.assertEqual(tela.feito, ["Mais"]); self.assertEqual(len(ia.ouviu), 1); self.assertIn("cliquei em «Mais»", ia.ouviu[0]); self.assertEqual(h.caminhos, {})
 
     def test_clicou_e_nada_mudou(self):

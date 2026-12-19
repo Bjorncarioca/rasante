@@ -5,3 +5,5 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden;user-selec
 .r-raiz .r-aviso{max-width:calc(100vw - 28px);font-size:18px}
 .r-raiz .r-escolha button{height:46px;padding:0 24px}
 .r-raiz .r-leg{max-width:calc(100vw - 24px);white-space:normal;max-height:4.2em}
+/* a imagem que ele criou: o preço numa linha, os botões na outra */
+.r-raiz .r-obra-pe{flex-wrap:wrap;gap:8px}.r-raiz .r-obra-dito{flex:1 0 100%;text-align:center;font-size:13px}.r-raiz .r-obra-pe button{flex:1;height:44px;padding:0 10px}

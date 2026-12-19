@@ -88,9 +88,10 @@ def _pedir(metodo, url, chave, corpo=None, prazo=120, cru=False):
         raise RuntimeError(f"o provedor recusou ({e.code}){': ' + str(m)[:160] if m else ''}") from None
 
 
-def criar_imagem(texto, formato, chave, modelo=MODELOS["imagem"]):
-    """(bytes da imagem, tipo, custo em dólar)."""
-    d = _pedir("POST", API + "/images", chave, {"model": modelo, "prompt": texto, "resolution": "1K", "aspect_ratio": formato})
+def criar_imagem(texto, formato, chave, modelo=MODELOS["imagem"], exemplos=()):
+    """(bytes da imagem, tipo, custo em dólar). `exemplos`: imagens em bytes que vão junto, para ele aproveitar a logo, a pessoa, o estilo."""
+    d = _pedir("POST", API + "/images", chave, {"model": modelo, "prompt": texto, "resolution": "1K", "aspect_ratio": formato, **({"input_references": [
+        {"type": "image_url", "image_url": {"url": f"data:image/{'jpeg' if x[:2] == bytes([255, 216]) else 'png'};base64,{base64.b64encode(x).decode()}"}} for x in exemplos]} if exemplos else {})})
     i = (d.get("data") or [{}])[0]
     if not i.get("b64_json"):
         raise RuntimeError("o provedor não devolveu a imagem")
@@ -109,15 +110,79 @@ def criar_video(texto, formato, chave, modelo=MODELOS["video"], largar=lambda: F
     return _pedir("GET", d["unsigned_urls"][0], chave, prazo=180, cru=True), "video/mp4", float((d.get("usage") or {}).get("cost") or 0)
 
 
+MOTORES = {"gemini": "Gemini", "chatgpt": "ChatGPT"}
+PEDE_MOTOR = (("gemini", re.compile(r"\b(?:gemini|nano ?banana|anti ?gravity)\b", re.I)), ("chatgpt", re.compile(r"\b(?:chat ?gpt|image ?gen|codex|open ?ai)\b", re.I)))
+
+
+def motor_pedido(fala):
+    """«Cria com o Gemini», «usa o ChatGPT»: qual dos dois ela quer, ou "" (o servidor escolhe). Só conta para quem cria pela assinatura."""
+    return next((m for m, rx in PEDE_MOTOR if rx.search(str(fala or ""))), "")
+
+
+def no_formato(b, formato):
+    """(JPEG, "image/jpeg") na proporção pedida. O gerador da assinatura entrega WebP e nem sempre na proporção: corta a sobra por igual."""
+    import io
+    from PIL import Image
+    im = Image.open(io.BytesIO(b)).convert("RGB"); l, a = (int(x) for x in formato.split(":")); quer = l / a
+    if abs(im.width / im.height / quer - 1) > .02:
+        w, h = min(im.width, round(im.height * quer)), min(im.height, round(im.width / quer)); x, y = (im.width - w) // 2, (im.height - h) // 2; im = im.crop((x, y, x + w, y + h))
+    s = io.BytesIO(); im.save(s, "JPEG", quality=93, subsampling=0); return s.getvalue(), "image/jpeg"
+
+
+class Assinatura:
+    """A imagem pela assinatura de IA do dono do servidor, sem API e sem Penas, só para os aparelhos dele (Castro, 19/12/2026). Todo o resto continua em Penas.
+    O arquivo diz quem e por onde: {"donos": [aparelho ou pessoa…], "portas": {"gemini": soquete, "chatgpt": soquete}}. Vale a ordem das portas; sem o arquivo, ninguém."""
+    PRAZO = 240
+
+    def __init__(self, arquivo):
+        self.arquivo = str(arquivo or "")
+
+    def _le(self):
+        d = _ler(self.arquivo) if self.arquivo else {}; return d if isinstance(d.get("donos"), list) and isinstance(d.get("portas"), dict) and d["portas"] else {}
+
+    def vale(self, *quem):
+        return bool({str(q) for q in quem if q} & {str(x) for x in self._le().get("donos", [])})
+
+    def _pedir(self, porta, texto, formato, exemplos):
+        import socket
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(self.PRAZO); s.connect(porta)
+            s.sendall(json.dumps({"verbo": "imagem", "descricao": texto[:3900], "formato": formato, "referencias": [{"tipo": "image/jpeg" if x[:2] == bytes([255, 216]) else "image/png", "dados_base64": base64.b64encode(x).decode()} for x in exemplos[:4]]}).encode() + b"\n")
+            b = bytearray()
+            while x := s.recv(1 << 18):
+                b += x
+        return json.loads(bytes(b))
+
+    def criar(self, texto, formato, exemplos=(), motor=""):
+        """(bytes, tipo, quem fez). Um não deu conta (cota, fora do ar)? O outro faz. Os dois não deram? Diz por quê: nunca cai na API."""
+        portas = self._le()["portas"]; porques = []
+        for m in sorted(portas, key=lambda m: m != motor):        # o que ela pediu primeiro; senão, a ordem do arquivo
+            nome = MOTORES.get(m, m)
+            try:
+                r = self._pedir(portas[m], texto, formato, exemplos)
+                if r.get("ok") is True:
+                    return *no_formato(base64.b64decode(r["dados_base64"]), formato), nome
+                porques.append(f"{nome}: {str(r.get('motivo') or r.get('erro'))[:90]}")
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                porques.append(f"{nome}: não respondeu")
+        raise RuntimeError("; ".join(porques))
+
+
 class Oficina:
     """Os pedidos em andamento no servidor. Separa as Penas antes, acerta pelo custo de verdade depois, devolve tudo se der errado."""
 
-    def __init__(self, chave, fazer=None):
-        self.chave, self.pedidos, self.trava = chave, {}, threading.Lock(); self.fazer = fazer or {"imagem": criar_imagem, "video": criar_video}
+    def __init__(self, chave, fazer=None, assinatura=None):
+        self.assinatura = assinatura or Assinatura(""); self.chave, self.pedidos, self.trava = chave, {}, threading.Lock(); self.fazer = fazer or {"imagem": criar_imagem, "video": criar_video}
 
-    def comecar(self, pasta, quem, tipo, texto, formato):
-        if tipo not in RESERVA or not (texto := " ".join(str(texto).split())[:1500]):
+    def comecar(self, pasta, quem, tipo, texto, formato, exemplos=(), motor="", aparelho=""):
+        if tipo not in RESERVA or not (texto := " ".join(str(texto).split())[:2400]):
             raise ValueError("pedido incompleto")
+        if tipo == "imagem" and self.assinatura.vale(quem, aparelho):      # o dono: a assinatura dele faz, e nenhuma Pena sai
+            n = secrets.token_urlsafe(9); p = {"estado": "criando", "tipo": tipo, "quem": quem, "carteira": Carteira(pasta), "desde": time.time()}
+            with self.trava:
+                self.pedidos = {k: v for k, v in self.pedidos.items() if time.time() - v["desde"] < 3600}; self.pedidos[n] = p
+            threading.Thread(target=self._pela_assinatura, args=(p, texto, formato if formato in FORMATOS else "16:9", exemplos, motor), daemon=True).start()
+            return {"id": n, "estado": "criando", "saldo": p["carteira"].saldo()}
         if not self.chave:
             raise SemPenas("As Penas ainda não estão ligadas neste servidor.")
         c, formato = Carteira(pasta), formato if formato in FORMATOS else "16:9"
@@ -126,8 +191,14 @@ class Oficina:
                 raise SemPenas(f"Faltam Penas: {'um vídeo' if tipo == 'video' else 'uma imagem'} usa até {RESERVA[tipo]} e você tem {c.saldo()}.")
             n = secrets.token_urlsafe(9); p = {"estado": "criando", "tipo": tipo, "quem": quem, "carteira": c, "desde": time.time()}
             self.pedidos = {k: v for k, v in self.pedidos.items() if time.time() - v["desde"] < 3600}; self.pedidos[n] = p
-        threading.Thread(target=self._fazer, args=(p, tipo, texto, formato), daemon=True).start()
+        threading.Thread(target=self._fazer, args=(p, tipo, texto, formato, exemplos), daemon=True).start()
         return {"id": n, "estado": "criando", "saldo": c.saldo()}
+
+    def _pela_assinatura(self, p, texto, formato, exemplos, motor):
+        try:
+            b, mime, por = self.assinatura.criar(texto, formato, exemplos, motor); p.update(estado="pronta", arquivo=b, mime=mime, penas=0, por=por, saldo=p["carteira"].saldo())
+        except Exception as e:
+            p.update(estado="falhou", erro=str(e)[:200], saldo=p["carteira"].saldo())
 
     def passar(self, de, para, levar):
         """O aparelho ganhou dono: o que ele está criando passa a ser da pessoa, e a sobra ou a devolução cai na conta dela. `levar()` passa o saldo, com os acertos parados."""
@@ -141,9 +212,9 @@ class Oficina:
         with self.trava:
             return p["carteira"].mexer(n, motivo, minimo=-10**9, **k)
 
-    def _fazer(self, p, tipo, texto, formato):
+    def _fazer(self, p, tipo, texto, formato, exemplos=()):
         try:
-            b, mime, custo = self.fazer[tipo](texto, formato, self.chave)
+            b, mime, custo = self.fazer[tipo](texto, formato, self.chave, **({"exemplos": exemplos} if exemplos and tipo == "imagem" else {}))
             n = penas(custo) if custo else RESERVA[tipo]; s = self._acerta(p, RESERVA[tipo] - n, "criou", tipo=tipo, custo_usd=round(custo, 5), cobrado=n)
             p.update(estado="pronta", arquivo=b, mime=mime, penas=n, saldo=s)
         except Exception as e:                                # deu errado: as Penas voltam
@@ -160,7 +231,7 @@ class Oficina:
         return {k: v for k, v in p.items() if k not in ("quem", "desde", "carteira")}
 
 
-def atender(oficina, pasta, quem, partes, nome="", caixa=None, email=""):
+def atender(oficina, pasta, quem, partes, nome="", caixa=None, email="", aparelho=""):
     """(status, resposta) para «/rasante/penas[/criar/<tipo>/<pedido em base64>|/pronto/<id>]»."""
     pasta = Path(pasta) / quem
     if partes == []:
@@ -174,7 +245,7 @@ def atender(oficina, pasta, quem, partes, nome="", caixa=None, email=""):
     if partes[0] == "criar" and len(partes) == 3:
         try:
             d = json.loads(base64.urlsafe_b64decode(partes[2] + "=" * (-len(partes[2]) % 4)).decode("utf-8"))
-            return 200, oficina.comecar(pasta, quem, partes[1], d.get("texto", ""), d.get("formato", ""))
+            return 200, oficina.comecar(pasta, quem, partes[1], d.get("texto", ""), d.get("formato", ""), motor=str(d.get("motor") or ""), aparelho=aparelho)
         except SemPenas as e:
             return 402, {"erro": str(e), "saldo": Carteira(pasta).saldo()}
         except (ValueError, AttributeError):
@@ -363,6 +434,7 @@ SERVIDOR = "https://admin.galdur.com.br"
 
 class Conta:
     """A conta do Rasante neste computador: o servidor e a senha do aparelho. `senha()` devolve a senha já aberta (o cofre do Windows guarda cifrada)."""
+    por = ""                                                  # quem fez a última imagem, quando foi pela assinatura do dono do servidor
 
     def __init__(self, senha, servidor=SERVIDOR):
         self.senha, self.servidor = senha, servidor.rstrip("/")
@@ -387,18 +459,52 @@ class Conta:
     def saldo(self):
         return self._pedir("")["saldo"]
 
-    def criar(self, tipo, texto, formato="16:9", largar=lambda: False, aviso=lambda d: None):
+    def criar(self, tipo, texto, formato="16:9", largar=lambda: False, aviso=lambda d: None, motor=""):
         """(bytes, tipo do arquivo, Penas gastas, saldo). `aviso` recebe o andamento; `largar()` verdadeiro = ela mandou parar (as Penas daquele pedido se resolvem no servidor)."""
-        pedido = base64.urlsafe_b64encode(json.dumps({"texto": texto, "formato": formato}, ensure_ascii=False).encode()).decode().rstrip("=")
-        d = self._pedir(f"/criar/{tipo}/{pedido}"); aviso(d); n, fim = d["id"], time.time() + (660 if tipo == "video" else 150)
+        pedido = base64.urlsafe_b64encode(json.dumps({"texto": texto, "formato": formato, **({"motor": motor} if motor else {})}, ensure_ascii=False).encode()).decode().rstrip("=")
+        d = self._pedir(f"/criar/{tipo}/{pedido}"); aviso(d); n, fim = d["id"], time.time() + (660 if tipo == "video" else ESPERA_IMAGEM)
         while time.time() < fim:
             if largar():
                 raise InterruptedError("ela mandou parar")
             time.sleep(1.2 if tipo == "imagem" else 4); d = self._pedir(f"/pronto/{n}", 60)
             if d["estado"] == "pronta":
-                return base64.b64decode(d["arquivo"]), d["mime"], d["penas"], d["saldo"]
+                self.por = str(d.get("por") or ""); return base64.b64decode(d["arquivo"]), d["mime"], d["penas"], d["saldo"]
             if d["estado"] == "falhou":
                 raise OSError(d.get("erro") or "não saiu")
+        raise OSError("demorou demais")
+
+
+ESPERA_IMAGEM = 490                                           # pela assinatura leva de meio a dois minutos, e se o primeiro falhar vem o segundo
+
+
+def custo(n, saldo, por=""):
+    """O que dizer do preço, depois de criar."""
+    return f"foi pela assinatura do {por}, sem gastar Penas" if por and not n else f"custou {n} Pena{'s' if n != 1 else ''}, sobraram {saldo}"
+
+
+class ContaDaqui:
+    """A conta de quem usa pelo celular: o motor dele já mora no servidor, então pede direto à oficina, sem senha nem rede. `de()` diz de quem é a carteira agora (o aparelho, ou a pessoa que entrou na conta)."""
+
+    por = ""
+
+    def __init__(self, oficina, pasta, de, aparelho=""):
+        self.oficina, self.pasta, self.de, self.aparelho = oficina, Path(pasta), de, aparelho
+
+    def saldo(self):
+        return Carteira(self.pasta / self.de()).saldo()
+
+    def criar(self, tipo, texto, formato="16:9", largar=lambda: False, exemplos=(), motor=""):
+        n, fim = self.oficina.comecar(self.pasta / self.de(), self.de(), tipo, texto, formato, exemplos, motor, self.aparelho)["id"], time.time() + ESPERA_IMAGEM
+        while time.time() < fim:
+            if largar():
+                raise InterruptedError("ela mandou parar")
+            time.sleep(.25); p = self.oficina.ver(n, self.de())
+            if p is None:
+                raise OSError("o pedido se perdeu")
+            if p["estado"] == "pronta":
+                self.por = p.get("por", ""); return p["arquivo"], p["mime"], p["penas"], p["saldo"]
+            if p["estado"] == "falhou":
+                raise OSError(p.get("erro") or "não saiu")
         raise OSError("demorou demais")
 
 

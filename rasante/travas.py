@@ -298,6 +298,14 @@ def so_reclama(fala):
     return not set(re.findall(r"[a-z]+", liso(fala))) - JUNTO - RECLAMA
 
 
+AGRADECE = GENTILEZA | set("brigado brigada beleza perfeito otimo isso mesmo era so certo show legal joia ok rasante tudo muito e".split())
+
+
+def so_agradece(fala):
+    """«Obrigado, era isso mesmo»: não há o que fazer, e ficar calado está certo."""
+    p = set(re.findall(r"[a-z0-9]+", liso(fala))); return bool(p & {"obrigado", "obrigada", "brigado", "brigada", "valeu", "beleza", "perfeito", "otimo", "show"}) and not p - AGRADECE
+
+
 RECADO = re.compile(r"\b(escrev|digit|mand|respond|fala|diz|avis|anot|envi|coloc|nome|titulo)")
 
 

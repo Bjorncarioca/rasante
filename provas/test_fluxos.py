@@ -39,6 +39,11 @@ class Fluxos(unittest.TestCase):
         fim = self.roda(nos, ligas); self.ate(lambda v: v["tipo"] == "perguntar" and v["texto"] == "Abro o YouTube?"); tm.Ouvido.ultimo.f.put("não, hoje não"); self.assertEqual(fim()["fim"], "feito"); self.assertEqual(self.abertos, [reflexos.SITES["gmail"]]); self.assertEqual([p for p in self.passos() if p[1] in ("feito", "pulou")], [("p", "feito"), ("s", "pulou"), ("n", "feito"), ("z", "feito")]); self.assertEqual(tm.Ia.ultima.pedidos, 0)
         self.vistos.clear(); self.abertos.clear(); fim = self.roda(nos, ligas, abre=False); self.ate(lambda v: v["tipo"] == "perguntar"); self.manda(tipo="acao", acao="pode"); fim(); self.assertEqual(self.abertos, [reflexos.SITES["youtube"]], "o botão Pode vale como sim")
 
+    def test_a_pergunta_espera_a_caixa_fechar(self):
+        """A pergunta tirava a caixa dela no meio da palavra, e o pedido que ela digitava virava a resposta."""
+        self.manda(tipo="teclado", ligado=True); fim = self.roda([N("g", "mandar"), N("p", "perguntar", 200, texto="Abro o YouTube?"), N("s", "abrir", 400, 0, o_que="youtube")], [L("g", "p"), L("p", "s", "sim")]); self.ate(lambda v: v["tipo"] == "estado" and v["estado"] == "ouvindo"); time.sleep(1.2)
+        self.assertEqual([v for v in self.vistos if v["tipo"] == "perguntar"], []); self.manda(tipo="teclado", ligado=False); self.ate(lambda v: v["tipo"] == "perguntar"); self.manda(tipo="acao", acao="pode"); self.assertEqual((fim()["fim"], self.abertos), ("feito", [reflexos.SITES["youtube"]]))
+
     def test_ia_que_escreve_e_nao_diz_pronto(self):
         tm.Ia.roteiro = [[{"acao": "escrever", "texto": "14"}], [{"acao": "ouvir"}]]; fim = self.roda([N("g", "mandar"), N("1", "pedir", 100, texto="quantas janelas faltam"), N("2", "mostrar", 200, texto="Faltam {resultado}")], [L("g", "1"), L("1", "2")], s=6)(); self.assertEqual((fim["fim"], fim["texto"]), ("feito", "Faltam 14")); self.assertEqual(tm.Ia.ultima.pedidos, 1, "não pergunta de novo o que já tem resposta")
 

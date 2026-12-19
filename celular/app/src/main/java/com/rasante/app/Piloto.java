@@ -207,6 +207,22 @@ public class Piloto extends AccessibilityService {
         copiar(texto); return c.performAction(AccessibilityNodeInfo.ACTION_PASTE) ? "" : "este campo não aceita texto";
     }
 
+    /** O campo em foco é de senha? */
+    boolean senhaEmFoco() throws InterruptedException { while (focos.get() == focosAntes && SystemClock.uptimeMillis() - tocado < 450) Thread.sleep(15); AccessibilityNodeInfo c = null; for (int i = 0; i < 12 && (c = campo()) == null; i++) Thread.sleep(50); return c != null && c.isPassword(); }
+    /** De quem é o campo em foco: «app:pacote», «site:endereço» (navegador), ou «web:pacote», uma página aberta dentro de outro aplicativo: ali quem pede a senha não é o aplicativo (o link de um anúncio aberto dentro do Instagram). Lido aqui, na hora: o servidor sabe da tela de um instante atrás. */
+    String dono() {
+        AccessibilityNodeInfo c = campo(), r = raiz(); String p = c == null || c.getPackageName() == null ? "" : c.getPackageName().toString(); if (p.isEmpty()) return "";
+        if (r != null && p.contentEquals(String.valueOf(r.getPackageName()))) for (String i : new String[]{":id/url_bar", ":id/location_bar_edit_text", ":id/url_field"}) for (AccessibilityNodeInfo b : r.findAccessibilityNodeInfosByViewId(p + i)) if (b.getText() != null && b.getText().length() > 0) return "site:" + b.getText().toString().toLowerCase(Locale.ROOT).replaceFirst("^https?://", "").replaceFirst("^www\\.", "").split("[/?#]", 2)[0] + "|" + p;
+        AccessibilityNodeInfo n = c; for (int i = 0; n != null && i < 60; i++, n = n.getParent()) if (String.valueOf(n.getClassName()).contains("WebView")) return "web:" + p; return "app:" + p;
+    }
+    /** Põe a senha no campo de senha em foco, no lugar do que houver. Vazio: pôs. */
+    String porSenha(String s) throws InterruptedException {
+        AccessibilityNodeInfo c = campo(); if (c == null || !c.isPassword()) return "o campo da senha saiu de foco";
+        android.accessibilityservice.InputMethod.AccessibilityInputConnection k = null; for (int i = 0; i < 16 && (k = teclado()) == null; i++) Thread.sleep(40);
+        Bundle b = new Bundle(); b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, s); if (c.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b)) return "";
+        if (k == null) return "este campo não aceita texto"; k.performContextMenuAction(android.R.id.selectAll); k.commitText(s, 1, null); Thread.sleep(1700); return "";      // digitada assim, o Android a mostra por um segundo e meio, e a próxima foto é da IA; e nunca pela área de transferência: outro aplicativo leria
+    }
+
     /** O botão azul do teclado (buscar, ir, próximo), quando o campo tem um. */
     private boolean confirmar() {
         android.accessibilityservice.InputMethod m = getInputMethod(); android.accessibilityservice.InputMethod.AccessibilityInputConnection k = teclado(); android.view.inputmethod.EditorInfo e = m == null ? null : m.getCurrentInputEditorInfo(); if (k == null || e == null) return false;

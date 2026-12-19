@@ -15,14 +15,14 @@ class Rasante {
    <button class="r-bola r-parar" aria-label="Parar" title="Parar"></button></div>
    <div class="r-leg" hidden></div></div>
    <section class="r-folha r-vidro" aria-label="Texto do Rasante" hidden><div class="r-folha-texto" tabindex="-1"></div><div class="r-folha-pe" hidden><button class="r-copiar">Copiar</button><button class="r-fechar">Fechar</button></div></section>
-   <section class="r-obra r-vidro" aria-label="Criado pelo Rasante" hidden><div class="r-obra-moldura"></div><div class="r-obra-pe"><span class="r-obra-dito"></span><button class="r-abrir">Abrir</button><button class="r-largar">Fechar</button></div></section>
+   <section class="r-obra r-vidro" aria-label="Criado pelo Rasante" hidden><div class="r-obra-moldura"></div><div class="r-obra-pe"><span class="r-obra-dito"></span><button class="r-abrir">Abrir</button><button class="r-mandar" hidden>Compartilhar</button><button class="r-largar">Fechar</button></div></section>
    <section class="r-aviso r-vidro" role="status" hidden><div class="r-texto"></div>
    <div class="r-escolha" hidden><button class="r-pode">Pode</button><button class="r-meio" hidden></button><button class="r-nao">Não</button>
    <span class="r-tempo"><i></i><span></span></span></div></section>`
   const el=s=>raiz.querySelector(s)
-  for(const s of ['topo','led','titulo','modo','tecla','parar','leg','aviso','texto','escolha','pode','meio','nao','tempo','folha','copiar','fechar','obra','abrir','largar'])this[s]=el('.r-'+s)
+  for(const s of ['topo','led','titulo','modo','tecla','parar','leg','aviso','texto','escolha','pode','meio','nao','tempo','folha','copiar','fechar','obra','abrir','mandar','largar'])this[s]=el('.r-'+s)
   this.moldura=el('.r-obra-moldura');this.obraDito=el('.r-obra-dito')
-  this.abrir.onclick=()=>this.aoResponder('abrir-obra');this.largar.onclick=()=>{this.apagarObra();this.aoResponder('obra-fechada')}
+  this.abrir.onclick=()=>this.aoResponder('abrir-obra');this.mandar.onclick=()=>this.aoResponder('mandar-obra');this.largar.onclick=()=>{this.apagarObra();this.aoResponder('obra-fechada')}
   this.form=el('form');this.input=el('input')
   this.corpo=el('.r-ave');this.papel=el('.r-folha-texto');this.pe=el('.r-folha-pe')
   this.copiar.onclick=()=>{this.aoResponder('copiar-folha:'+this.escrito);this.copiar.textContent='Copiado';setTimeout(()=>this.copiar.textContent='Copiar',1600)}
@@ -34,11 +34,11 @@ class Rasante {
    this.aoResponder('digitar')
    this.receber({tipo:'estado',estado:'digitando'})
   }
-  this.form.onsubmit=e=>{e.preventDefault();let t=this.input.value.trim();if(t){this.input.value='';this.receber({tipo:'estado',estado:'pensando'});this.aoResponder('pedido:'+t)}}
+  this.form.onsubmit=e=>{e.preventDefault();let t=this.input.value.trim();if(t){this.input.value='';this.receber({tipo:'estado',estado:'pensando',daqui:true});this.aoResponder('pedido:'+t)}}
   this.input.onkeydown=e=>{
    if(e.key!=='Escape'||e.isComposing)return
    e.preventDefault();e.stopPropagation()
-   this.receber({tipo:'estado',estado:'ouvindo'});this.aoResponder('fim-digitar')
+   this.largarCaixa()
   }
   this.pode.onclick=()=>this.escolher('pode');this.nao.onclick=()=>this.escolher('nao');this.meio.onclick=()=>this.aoResponder('muda')
   this.marcas=[];this.efeitos=[];this.riscos=[];this.escrito='';this.mostrado=0;this.lento=0;this.pula=0;
@@ -65,6 +65,8 @@ class Rasante {
    const {x,y,width,height}=b.getBoundingClientRect();return {x,y,width,height,l:width,a:height}
   })
  }
+ // A caixa sai, o teclado volta para o programa dela, e a etiqueta mostra o que ele está fazendo agora.
+ largarCaixa(){if(this.estado!=='digitando')return;this.receber({...(this.depois||{tipo:'estado',estado:'ouvindo'}),daqui:true});this.aoResponder('fim-digitar')}
  escolher(acao){
   if(!this.pergunta)return
   if(this.agora()>=this.pergunta.fim)acao='nao'
@@ -86,6 +88,8 @@ class Rasante {
     break
    case 'estado':{
     let s=m.estado;if(!Object.hasOwn(nomes,s))return
+    if(this.estado==='digitando'&&!m.daqui){if(['ouvindo','pensando','agindo','pronto','pausado'].includes(s)){this.depois=m;return}this.aoResponder('fim-digitar')}      // a caixa fica até ela mandar ou desistir; se uma pergunta a tira da tela, o teclado volta para o programa dela
+    if(s==='digitando')this.depois=this.estado&&this.estado!=='digitando'?{tipo:'estado',estado:this.estado}:null
     const anterior=this.estado,ponto=this.posVoo(t)
     this.antes=this.opacidade??0;this.estado=s;this.inicio=t;this.topo.hidden=false;this.topo.style.visibility='visible'
     // A chegada é um voo à parte: o motor responde «ouvindo» na hora, e ela continua da esquerda até o meio enquanto ele já ouve e trabalha.
@@ -125,7 +129,7 @@ class Rasante {
     this.barras=Array.from(this.led.children).filter(b=>b.localName==='i');break
    }
    case 'fala':this.fala=m.ligada;if(this.fala||this.titulo.textContent==='Falando')this.titulo.textContent=this.fala?'Falando':this.tarefa||nomes[this.estado]||'';break
-   case 'legenda':this.frase(m,t);break
+   case 'legenda':if(m.fim&&!this.input.value)this.largarCaixa();this.frase(m,t);break      // abriu a caixa e não escreveu nada: preferiu falar, e quem só tem a voz não fica preso nela
    case 'modos':this.modo.hidden=!(m.privado||m.professor);this.modo.textContent=[m.privado&&'Privado',m.professor&&'Professor'].filter(Boolean).join(' · ');this.modo.title=m.privado?'A IA só vê a janela da frente':'Eu só mostro: quem faz é você';break
    case 'voar':{
     this.voar(m,t);break
@@ -145,6 +149,7 @@ class Rasante {
    }
    case 'anotar':this.marcas.push({...m,t});break
    case 'criar':this.criar(m,t);break
+   case 'segredo':{const i=this.raiz.querySelector('form input');i.type=m.sim?'password':'text';i.placeholder=m.sim?'A senha (só este aparelho vê)':'O que você quer fazer?';if(!m.sim){i.value='';this.largarCaixa()}break}      // acabou a espera da senha com ela digitando: se a caixa ficasse, o resto iria para a IA como um pedido
    case 'penas-chegaram':this.comemorar(m,t);break
    case 'limpar':if(m.so==='legenda'){this.apagarFrase();break}if(m.so==='folha'){this.apagarFolha();break}if(m.so==='obra'){this.apagarObra();break}this.marcas=[];if(m.so==='desenhos')break;this.efeitos=[];this.aviso.hidden=true;this.apagarFrase();this.pergunta=null;this.apagarFolha();this.apagarObra();if(this.posVoo(t)&&!this.volta){this.deslizar({x:this.w/2,y:this.y},t);this.volta=true}this.acordar=null;break
   }
@@ -174,7 +179,7 @@ class Rasante {
  criar(m,t){
   if(m.estado==='comecou'){
    const [a,b]=String(m.formato||'16:9').split(':').map(Number),r=a&&b?b/a:9/16,topo=this.y+this.tam*.9,cabe=Math.max(120,this.h-topo-110)
-   const l=Math.min(this.w*.5,cabe/r,this.w-48),al=l*r
+   const l=Math.min(this.larguraDaObra(),cabe/r,this.w-48),al=l*r
    this.apagarObra();this.arte={x:Math.round((this.w-l)/2),y:Math.round(topo+(this.h-topo-al-60)/2),l:Math.round(l),a:Math.round(al),t,riscos:[],prox:t+240,video:m.arte==='video'};this.sujo=true;return
   }
   if(m.estado==='falhou'){this.arte=null;this.sujo=true;if(m.texto){this.recado={texto:m.texto,fim:t+4200};this.titulo.textContent=m.texto}this.voltarAve(t);return}
@@ -185,7 +190,7 @@ class Rasante {
   el.src=m.src;this.moldura.replaceChildren(el)
   Object.assign(this.obra.style,{left:f.x-10+'px',top:f.y-10+'px',width:f.l+20+'px'});this.moldura.style.aspectRatio=f.l+' / '+f.a
   this.moldura.style.setProperty('--cx',Math.round(p.x-f.x)+'px');this.moldura.style.setProperty('--cy',Math.round(p.y-f.y)+'px')
-  this.obraDito.textContent=m.penas?m.penas+(m.penas>1?' Penas':' Pena')+' · sobram '+m.saldo:'';this.abrir.hidden=!m.arquivo
+  this.obraDito.textContent=m.penas?m.penas+(m.penas>1?' Penas':' Pena')+' · sobram '+m.saldo:m.por?'Pela sua assinatura do '+m.por:'';this.abrir.hidden=!m.arquivo;this.mandar.hidden=!m.mandar
   this.obra.classList.remove('r-revela');this.obra.hidden=false;void this.obra.offsetWidth;this.obra.classList.add('r-revela');this.sujo=true;this.voltarAve(t)
  }
  // As Penas chegaram: a ave vem ao meio, dá uma volta, e as penas explodem dela e caem como confete, com o número no meio.
@@ -220,7 +225,8 @@ class Rasante {
   }
   c.restore();this.sujo=true
  }
- lugarDaObra(formato){const [a,b]=String(formato||'16:9').split(':').map(Number),r=a&&b?b/a:9/16,l=Math.min(this.w*.5,(this.h-160)/r),al=l*r;return {x:Math.round((this.w-l)/2),y:Math.round((this.h-al)/2),l:Math.round(l),a:Math.round(al)}}
+ larguraDaObra(){return this.w<700?this.w-40:this.w*.5}      // no celular em pé, quase a largura toda
+ lugarDaObra(formato){const [a,b]=String(formato||'16:9').split(':').map(Number),r=a&&b?b/a:9/16,l=Math.min(this.larguraDaObra(),(this.h-160)/r),al=l*r;return {x:Math.round((this.w-l)/2),y:Math.round((this.h-al)/2),l:Math.round(l),a:Math.round(al)}}
  voltarAve(t){if(this.posVoo(t)&&!this.volta){this.deslizar({x:this.w/2,y:this.y},t);this.volta=true}}
  apagarObra(){this.obra.hidden=true;this.obra.classList.remove('r-revela');this.moldura.replaceChildren();this.arte=null}
  // Um rabisco novo a cada 1,3 s: a ave voa por ele e o traço sai atrás dela. Ficam os cinco últimos, os velhos mais apagados.
@@ -320,7 +326,7 @@ class Rasante {
   const {x,y}=this.alvo,w=this.aviso.offsetWidth,h=this.aviso.offsetHeight
   const margem=Math.min(36,Math.max(9,(this.w-w)/4))
   this.aviso.style.left=Math.max(margem,Math.min(this.w-w-margem,x-w/2))+'px'
-  this.aviso.style.top=Math.max(8,Math.min(this.h-h-8,y>h+this.y+115?y-h-34:y+34))+'px'
+  this.aviso.style.top=Math.max(8,Math.min(this.h-h-8,y>h+this.y+142?y-h-34:Math.max(y+34,this.y+106)))+'px'      // nunca por cima dos botões da ave: o de parar tem de estar sempre à mão
  }
  curva(a,b,t,d){
   const dx=b.x-a.x,dy=b.y-a.y,r=Math.min(184,Math.hypot(dx,dy)*.29)

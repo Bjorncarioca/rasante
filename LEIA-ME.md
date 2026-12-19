@@ -72,7 +72,9 @@ Em Inteligência, o Rasante mostra o que já está instalado e conectado neste c
 - Enviar, pagar, publicar ou apagar sem você ter dito: pergunta antes. O que você pediu vale na hora.
 - Enter numa caixa de mensagem de chat também envia: mesma regra. Em busca, lista ou e-mail, não.
 - **O que você manda, ele faz,** sem perguntar: enviar, apagar, pagar, fechar programa. **«Não precisa me perguntar mais»** vale para tudo, em qualquer lugar, até fechar; só continua perguntando antes de pagar algo que você não pediu. Na página que já está aberta, troca de folha, busca ou filtro sem perguntar; para outro canto do site vai pelos links, que confere pelo nome. «Continua» segue o último pedido, mesmo terminado, sabendo o que já foi feito.
-- Não escreve por cima nem apaga texto que já estava lá, a não ser que você peça. Nunca digita senha.
+- Não escreve por cima nem apaga texto que já estava lá, a não ser que você peça.
+- **Senha** (19/12/2026): «entra na minha conta» e ele preenche o e-mail e pede a senha. Você fala, soletra («maiúscula M, a, t, 7, exclamação») ou digita na caixa dele; quem preenche é o programa, e a IA, a legenda e o diário não recebem. Terminou com «e guarda», fica no cofre deste aparelho (DPAPI no Windows, Chaves no Mac, Keystore no Android), só para aquele site ou programa. «Quais senhas você guardou?», «esquece a senha do Gmail». Ele não aperta o olhinho que mostra a senha. No Linux, quem digita é você.
+- **«Não sou um robô»**: com você ali e pedindo, ele resolve, até três tentativas. É para quem não usa as mãos, não para cadastro em série.
 - Para voltar a um site aberto, confere o endereço na barra, não só o título da aba.
 - Só abre site conhecido, site seu (painel → Sites) ou site que você disse o nome.
 - Alt+F4, Win+L, Win+R, Shift+Delete e Ctrl+Shift+Esc ele só aperta se você mandar («fecha o Word», «bloqueia o computador»).
@@ -143,7 +145,7 @@ Um aplicativo à parte (`celular/`), com a mesma ave. Ele ouve no próprio apare
 - **Número não se inventa:** o que não apareceu em nenhuma tela, nem na fala dela, não entra em resumo nem em mensagem; soma e comparação quem faz é o programa.
 - **Pedido de outro lugar:** `GET /rasante/gestao/pedir/<quem>/<texto em base64>` com o segredo da gestão. Aberto, faz na hora; fechado e ouvindo o nome, acorda; senão, espera até 12 horas.
 - **O acesso à tela só fica ligado enquanto ele está aberto.** Os aplicativos de banco reclamam de acesso ligado; fechado, não há o que ver. Para isso, uma vez, pelo computador: `adb shell pm grant com.rasante.app android.permission.WRITE_SECURE_SETTINGS`.
-- **Pôs o dedo na tela, ele para** e espera. Senha quem digita é a pessoa. Pagar o que ela não pediu, só com o dedo.
+- **Pôs o dedo na tela, ele para** e espera. A senha ela fala ou digita, e quem preenche é o aparelho: o servidor e a IA não recebem. Pagar o que ela não pediu, só com o dedo ou com «pode pagar».
 - **Cada aparelho tem a sua senha**, criada por um código que vale uma vez, por dez minutos. Perdeu o celular? Tire o aparelho: a conversa cai na hora.
 - **Atualiza sozinho** pelo Wi-Fi, quando está fechado, com a mesma assinatura (`rasante.apk` e `rasante.json` ao lado da pasta de dados).
 - **Montar:** `RASANTE_MODELOS=…/modelos RASANTE_CHAVE=…/chave.properties ./gradlew assembleRelease` em `celular/` (Java 17 ou mais novo e o SDK 36). **Servidor:** `celular/servidor/instalar.sh`. **Aplicativos de mentira para provar no simulado:** `./gradlew :figurantes:assembleDebug`.

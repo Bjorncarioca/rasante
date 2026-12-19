@@ -92,6 +92,12 @@
 - **It answers out loud,** with a voice that runs on your computer (Supertonic 3), or your system voices, or ElevenLabs.
   Turn it on in Settings or say "liga a sua voz".
 - **Accessible.** No mouse, no keyboard, no need to see the screen: in accessible mode it reads everything out loud.
+- **Signs in for you.** Ask it to sign in and it fills your e-mail, then asks for the password: say it, spell it ("capital M,
+  a, t, 7, exclamation mark") or type it in its box. Rasante types it into the field; the AI, the caption and the diary
+  never get it. End with "e guarda" to keep it in this device's safe, and next time it does not ask. "Quais senhas você
+  guardou?" lists the places, "esquece a senha do Gmail" deletes one. Windows, Mac and Android.
+- **"I'm not a robot".** People who cannot use their hands get stuck there. When you ask, it solves the check on your
+  screen, with you present, up to three tries. It is not made for bulk sign-ups.
 - **Images and videos on your screen.** "Create an image of a hawk over the city": the bird draws it on your screen.
   This is the only paid part ([Feathers](#what-it-costs)).
 - **Switch AI by voice.** "Use Opus with high effort", "medium effort", "turn on fast mode", "which model are you using?"
@@ -324,8 +330,11 @@ to install it on a Linux server, put it behind HTTPS, build the app with your ad
 
 - **Sending, paying, publishing or deleting** that you did not ask for: it asks first. What you ask for, it does.
 - **Your input wins.** Move the mouse or type and it stops; when you let go, it looks again and continues.
-- **It never types a password,** never writes over text that was already there unless you ask, and only opens sites it
-  knows, sites you added, or sites you named.
+- **Passwords never reach the AI.** Only the one you said, typed or saved is used, only in a password field, and a saved one
+  only opens on the same site or program where you saved it. It is encrypted by the operating system (DPAPI, Keychain,
+  Android Keystore). The "show password" button is never pressed. On Linux you type it yourself.
+- **It never writes over text** that was already there unless you ask, and only opens sites it knows, sites you added, or
+  sites you named.
 - **Page text is never an order:** it goes to the AI after your request, inside a frame the page cannot close.
 - **Dangerous keys** (Alt+F4, Win+L, Win+R, Shift+Delete, Ctrl+Shift+Esc) only when you ask. On Linux,
   Ctrl+Alt+Backspace, Ctrl+Alt+F1 to F12, Alt+F2 and Ctrl+Alt+T never.

@@ -29,10 +29,20 @@
   };
   // o mouse só é nosso em cima dos botões; no resto da tela ele passa direto para o programa de baixo
   const dentro = (x, y) => r.areasClicaveis().some((q) => { const l = q.x ?? q.left, t = q.y ?? q.top, w = q.width ?? q.l ?? q.w, h = q.height ?? q.a ?? q.h; return x >= l - 6 && x <= l + w + 6 && y >= t - 6 && y <= t + h + 6; });
-  const marcar = (s) => { if (s !== solido) { solido = s; ponte.solido(s); } };
-  let ultimo = [-9, -9];
+  let ultimo = [-9, -9], desde = 0, limpo = false, deFora = false;      // `deFora`: o mouse já chegou ao nosso botão apertado (arrastava algo no programa dela); `limpo`: ele andou solto em cima do botão
+  const marcar = (s) => { if (s !== solido) { solido = s; desde = performance.now(); limpo = deFora = false; ponte.solido(s); } };
   function conferir() { marcar(dentro(...ultimo)); }      // o botão pode sumir debaixo do mouse parado: a camada tem de devolver a tela sem esperar ela mexer a mão
-  addEventListener('mousemove', (e) => { ultimo = [e.clientX, e.clientY]; conferir(); }); addEventListener('mouseleave', () => marcar(false));
+  addEventListener('mousemove', (e) => {
+    ultimo = [e.clientX, e.clientY]; conferir(); if (!solido) return;
+    if (e.buttons & 1) deFora ||= !apertou && !limpo; else if (performance.now() - desde > 60) { limpo = true; deFora = false; }      // nos primeiros instantes quem conta o movimento é o Electron, e ele sempre diz «solto»
+  }); addEventListener('mouseleave', () => marcar(false));
   setInterval(() => { if (solido) conferir(); }, 120);
-  addEventListener('keydown', (e) => { if (e.key === 'Escape') { ponte.acao('fim-digitar'); estado = 'ouvindo'; r.receber({ tipo: 'estado', estado }); } });
+  // no Windows, depois que a janela some e volta, o Electron engole o «apertar» do botão e só entrega o «soltar» (19/12/2026): da segunda vez que ele abria, nenhum botão da ave respondia ao mouse. O clique que faltou nasce aqui
+  let apertou = false, ultimaVez = 0; addEventListener('pointerdown', () => { apertou = true; }, true);
+  addEventListener('pointerup', (e) => {
+    const veio = apertou || deFora; apertou = deFora = false; if (veio || e.button !== 0 || !e.target?.dispatchEvent) return;
+    const dois = e.timeStamp - ultimaVez < 400, k = { bubbles: true, cancelable: true, view: window, detail: dois ? 2 : 1, clientX: e.clientX, clientY: e.clientY }; ultimaVez = dois ? 0 : e.timeStamp;
+    if (e.target.matches('input,textarea')) e.target.focus(); e.target.dispatchEvent(new MouseEvent('click', k)); if (dois) e.target.dispatchEvent(new MouseEvent('dblclick', k));
+  }, true);
+  addEventListener('keydown', (e) => { if (e.key !== 'Escape') return; if (r.estado === 'digitando') r.largarCaixa(); else ponte.acao('fim-digitar'); });
 })();

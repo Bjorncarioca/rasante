@@ -19,7 +19,8 @@ We answer within 3 working days and tell you what we will do and when. We credit
 - A web page, an e-mail or any text on the screen that makes Rasante act without the person asking (prompt injection past
   the frame described in the README).
 - Rasante sending, paying, publishing or deleting something the person did not ask for, without asking first.
-- Rasante typing a password, or a key leaving the computer (keys are encrypted by the operating system).
+- A password or a key leaving the device (both are encrypted by the operating system), a password reaching the AI, the
+  caption or the diary, or a saved password being typed on a site other than the one it was saved for.
 - Another program or website driving Rasante through `rasante://abrir`, the local engine port or the Android app.
 - On Android: a device or a person getting into someone else's server, or the brain acting on a phone that is not paired.
 - The overlay showing up in screenshots sent to the AI.

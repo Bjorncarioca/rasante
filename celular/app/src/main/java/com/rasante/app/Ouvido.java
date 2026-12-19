@@ -26,7 +26,7 @@ import java.util.concurrent.Executors;
 
 /** Ouve sem parar, no próprio aparelho: o microfone é nosso e fica aberto; quem escreve o que foi dito é o reconhecedor do Android, uma frase por vez, sem apito e sem buraco entre uma e outra. */
 final class Ouvido {
-    interface Ouvinte { void parcial(String t); void frase(String t); void respirou(String t); void falando(boolean sim); void volume(float v, float graves, float agudos); void erro(String porque, boolean grave); void avisa(String t); void outraVoz(boolean curta); boolean ecoa(); boolean repete(String t); void interrompeu(); }
+    interface Ouvinte { void parcial(String t); void frase(String t); void respirou(String t); void falando(boolean sim); void volume(float v, float graves, float agudos); void erro(String porque, boolean grave); void avisa(String t); void outraVoz(boolean curta); boolean ecoa(); default boolean secreta() { return false; } boolean repete(String t); void interrompeu(); }
 
     static final int HZ = 16000, PASSO = HZ / 50;                                // 20 ms por vez
     private static final float CALA = .55f;                                      // silêncio que fecha a frase, em segundos
@@ -116,7 +116,7 @@ final class Ouvido {
     private void entregar(String t) {
         if (quieto()) return;                                                       // falou para outro aplicativo
         long agora = SystemClock.uptimeMillis(); if (t.equals(ultimo) && agora - ultimoEm < 1200) return; ultimo = t; ultimoEm = agora;      // o reconhecedor às vezes devolve a mesma frase duas vezes: um pedido só
-        boolean e = eco; if (Guarda.teste(c)) Log.i("Rasante", "ouvi: " + t); boolean m = e && midia, chamou = CHAMOU.matcher(t).matches(); if (e && !confere() && (o.repete(t) || m && !chamou)) return;      // com vídeo tocando e sem voz cadastrada, só vale quem chama pelo nome
+        boolean e = eco; if (Guarda.teste(c) && !o.secreta()) Log.i("Rasante", "ouvi: " + t); boolean m = e && midia, chamou = CHAMOU.matcher(t).matches(); if (e && !confere() && (o.repete(t) || m && !chamou)) return;      // com vídeo tocando e sem voz cadastrada, só vale quem chama pelo nome
         if (!confere()) { if (e) o.interrompeu(); entregues++; o.frase(t); return; }
         int k = caso; boolean curta = t.length() < 12; short[] q = julgado == k ? null : java.util.Arrays.copyOf(fala, nFala);
         boolean[] foi = {false}; h.postDelayed(() -> { if (!foi[0] && ligado && !e && !estrito) { foi[0] = true; falhasVoz++; entregues++; o.frase(t); } }, 3000);      // a conferência da voz não respondeu: melhor obedecer do que emudecer
@@ -139,6 +139,8 @@ final class Ouvido {
     }
 
     /** Sem reconhecimento em português no aparelho, quem escreve é o do Google, pela internet. Isso nunca acontece calado. */
+    /** Quem escreve o que ela diz é este aparelho, e não a internet? */
+    boolean aqui() { return noAparelho; }
     private void pelaRede() { noAparelho = false; o.avisa("Este celular não entende português sozinho: a sua voz vai para o reconhecimento do Google"); }
 
     private static byte[] bytes(short[] q, int n) { byte[] b = new byte[2 * n]; for (int i = 0; i < n; i++) { b[2 * i] = (byte) q[i]; b[2 * i + 1] = (byte) (q[i] >> 8); } return b; }

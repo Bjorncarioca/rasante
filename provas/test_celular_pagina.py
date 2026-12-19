@@ -10,7 +10,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 ASSETS = RAIZ / "celular/app/src/main/assets"
 CAMADA = RAIZ / "interface/camada"
 NATIVOS = {"Set", "Map", "Image", "Promise", "Date", "Error", "AudioContext", "Float32Array", "Uint8Array", "Int16Array", "WeakMap",
-           "Path2D", "URL", "Blob", "Worker", "IntersectionObserver", "ResizeObserver", "MutationObserver", "Event", "CustomEvent",
+           "Path2D", "URL", "Blob", "Worker", "IntersectionObserver", "ResizeObserver", "MutationObserver", "Event", "CustomEvent", "MouseEvent",
            "OffscreenCanvas", "TextDecoder", "TextEncoder", "DOMMatrix", "Audio", "AbortController", "Function", "RegExp", "Array", "Object"}
 
 
