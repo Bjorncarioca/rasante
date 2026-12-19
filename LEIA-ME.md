@@ -185,7 +185,7 @@ apague a pasta. Modelos: nemo-parakeet-tdt-0.6b-v3 int8 (CC BY 4.0), Silero VAD 
 **Mac (macOS 13 ou mais novo, chip Apple ou Intel):** abra o Terminal e rode
 
 ```bash
-curl -fsSL https://github.com/Bjorncarioca/rasante/releases/download/mac-1.0.1/instalar.sh | bash
+curl -fsSL https://github.com/Bjorncarioca/rasante/releases/download/mac-1.1.0/instalar.sh | bash
 ```
 
 Ele escolhe o arquivo certo para o seu Mac, confere a impressão digital, instala em Aplicativos e deixa as vozes prontas. Depois a
