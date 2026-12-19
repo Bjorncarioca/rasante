@@ -62,6 +62,7 @@ function ouvir(pronto) {
     let resto = '', dentro = false;
     s.setNoDelay(true); s.setEncoding('utf8');
     s.on('data', (d) => {
+      if (app.encerrando) return;                              // saindo: as janelas já podem não existir, e o motor ainda fala até ouvir o «sair»
       const l = (resto + d).split('\n'); resto = l.pop();
       for (const x of l) {
         let m; try { m = JSON.parse(x); } catch { continue; }
@@ -71,7 +72,7 @@ function ouvir(pronto) {
       }
     });
     s.on('error', () => {});
-    s.on('close', () => { if (dentro) { linha = null; criando = []; sozinho?.caiu(); if (aberto) fechar('O motor do Rasante parou.'); } });
+    s.on('close', () => { if (dentro) { linha = null; if (app.encerrando) return; criando = []; sozinho?.caiu(); if (aberto) fechar('O motor do Rasante parou.'); } });
   });
   servidor.senha = senha; servidor.listen(0, '127.0.0.1', pronto);
 }
@@ -400,6 +401,6 @@ else {
   });
   app.on('window-all-closed', () => {});
   if (MAC) { app.on('activate', () => { if (cfg && !app.encerrando) configurar(); }); app.on('open-url', (e, u) => { e.preventDefault(); if (u.startsWith('rasante://parear')) { parear(u); return; } if (cfg) (u.startsWith('rasante://configurar') ? configurar : abrir)(); }); }
-  app.on('before-quit', () => { app.encerrando = true; mandar({ tipo: 'sair' }); setTimeout(() => motor && motor.kill(), 1500); setTimeout(() => app.exit(0), 4000); });      // uma janela aberta no meio da saída (o motor pedindo o microfone, o Mac reativando) segurava o programa para sempre
+  app.on('before-quit', () => { app.encerrando = true; process.on('uncaughtException', () => app.exit(0)); mandar({ tipo: 'sair' }); setTimeout(() => motor && motor.kill(), 1500); setTimeout(() => app.exit(0), 4000); });      // uma janela aberta no meio da saída (o motor pedindo o microfone, o Mac reativando) segurava o programa para sempre
   app.on('will-quit', () => globalShortcut.unregisterAll());
 }
