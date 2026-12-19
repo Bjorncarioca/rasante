@@ -252,14 +252,14 @@ public class Sessao extends Service implements Camada.Ouvinte, Ouvido.Ouvinte {
     private static boolean mesmo(String a, String b) { return a.equals(b) || a.startsWith("site:") && b.equals("web:" + a.substring(a.indexOf('|') + 1)) || b.startsWith("site:") && a.equals("web:" + b.substring(b.indexOf('|') + 1)); }
     private String nomeDoLugar(String l) { if (!l.startsWith("app:")) return l; try { PackageManager pm = getPackageManager(); return pm.getApplicationLabel(pm.getApplicationInfo(l.substring(4), 0)).toString(); } catch (PackageManager.NameNotFoundException e) { return ""; } }
     /** «Esquece a senha do Instagram», «quais senhas você guardou?»: respondido aqui mesmo. */
-    private boolean dasSenhas(String t) {
+    private boolean dasSenhas(String t, boolean escrita) {
         Ditada.Sobre q = Ditada.sobre(t); if (q == null) return false; java.util.Set<String> tem = Cofre.lugares(this); java.util.List<String> nomes = new java.util.ArrayList<>(), foi = new java.util.ArrayList<>(); for (String x : tem) nomes.add(nomeDoLugar(x)); String d = nomes.isEmpty() ? "Não guardei nenhuma senha." : "Guardei senha de: " + String.join(", ", nomes) + ".";
         if (q.que().equals("todas") || q.que().equals("de")) {
             for (String x : tem) if (q.que().equals("todas") || (Nome.liso(nomeDoLugar(x)) + " " + Nome.liso(x)).replaceAll("[^a-z0-9 ]", "").contains(q.onde())) { foi.add(nomeDoLugar(x)); Cofre.esquecer(this, x); }
             if (foi.isEmpty() && !q.certo()) return false;      // «tira a senha do PDF»: é um pedido, e a IA faz
             d = foi.isEmpty() ? "Não tenho senha guardada disso. " + d : "Esqueci a senha de " + String.join(", ", foi) + ".";
         } else if (q.que().equals("qual") && !nomes.isEmpty()) d += " Diga «esquece a senha de» e o nome.";
-        String diz = d; if (camada != null) camada.diz(o("responder").put2("texto", diz)); if (boca != null) boca.falar(diz); return true;
+        String diz = d; if (camada != null && escrita) camada.diz(o("estado").put2("estado", "ouvindo")); if (camada != null) camada.diz(o("responder").put2("texto", diz)); if (boca != null) boca.falar(diz); return true;
     }
 
     /** Um toque leve na mão de quem segura: ele apertou alguma coisa. */
@@ -277,6 +277,7 @@ public class Sessao extends Service implements Camada.Ouvinte, Ouvido.Ouvinte {
             if (camada != null) camada.diz(o("limpar").put2("so", "obra")); if (obra != null) try { startActivity(a.equals("abrir-obra") ? Galeria.ver(obra, obraTipo) : Galeria.mandar(this, obra, obraTipo)); } catch (RuntimeException e) { Log.w("Rasante", "obra", e); avisa("Não consegui abrir. Ela está na galeria, no álbum Rasante."); } return;
         }
         if (a.startsWith("copiar-folha:")) { Piloto p = Piloto.eu; if (p != null) p.copiar(a.substring(13)); return; }
+        if (a.startsWith("pedido:") && dasSenhas(a.substring(7), true)) return;      // digitado vale como falado: o cofre é daqui, e o servidor diria que não há senha nenhuma
         manda(a.startsWith("pedido:") ? o("pedido").put2("texto", a.substring(7)) : o("acao").put2("acao", a));
     }
     @Override public void toque(long quando) { Piloto p = Piloto.eu; if (p != null && !p.foiNosso(quando)) manda(o("toque")); }
@@ -286,7 +287,7 @@ public class Sessao extends Service implements Camada.Ouvinte, Ouvido.Ouvinte {
     @Override public void parcial(String t) { if (secreta()) { if (camada != null) camada.diz(o("legenda").put2("texto", "•".repeat(Math.max(3, Math.min(14, t.length())))).put2("fim", false)); return; } if (camada != null) camada.diz(o("legenda").put2("texto", t).put2("fim", false)); }
     @Override public void frase(String t) { java.util.concurrent.BlockingQueue<String> g = segredo; if (g != null) { if (camada != null) camada.diz(o("legenda").put2("texto", "••••••").put2("fim", true)); g.add("f" + t); return; }
         if (resto) { resto = false; if (camada != null) camada.diz(o("limpar").put2("so", "legenda")); return; }      // começou com a senha em aberto: não vira pedido
-        if (dasSenhas(t)) return; if (camada != null) camada.diz(o("legenda").put2("texto", t).put2("fim", true)); if (!conectado) { semRede(t); return; } respondeu = false; manda(o("fala").put2("texto", t)); vigiaResposta(); }
+        if (dasSenhas(t, false)) return; if (camada != null) camada.diz(o("legenda").put2("texto", t).put2("fim", true)); if (!conectado) { semRede(t); return; } respondeu = false; manda(o("fala").put2("texto", t)); vigiaResposta(); }
     private void arrumarBoca() { boolean q = Guarda.jeito(this, "falar"); if (q && boca == null && !saindo && camada != null) boca = new Boca(this); else if (!q && boca != null) { boca.fechar(); boca = null; } }
     @Override public boolean ecoa() { Boca b = boca; return b != null && b.ecoa(); }
     @Override public boolean repete(String t) { Boca b = boca; return b != null && b.repete(t); }

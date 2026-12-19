@@ -3,7 +3,7 @@ python -m rasante.celular servir --pasta DADOS [--porta 8790]   ·   python -m r
 import argparse, base64, hashlib, io, json, os, queue, re, secrets, struct, sys, threading, time, traceback
 from difflib import SequenceMatcher
 from pathlib import Path
-from . import missoes, penas, pessoas, provedores, reflexos, travas
+from . import cofre, missoes, penas, pessoas, provedores, reflexos, travas
 from .caderno import _gravar, _ler
 from .cerebro import SISTEMA, Foto
 from .motor import Motor
@@ -927,6 +927,12 @@ class MotorCelular(Motor):
         except (OSError, ValueError) as x:
             e("criar", estado="falhou", texto="Criei, mas não consegui guardar"); return f"criei a imagem, mas o celular não a guardou nem mostrou ({x}); {paga}. Não crie outra: diga isso a ela", False
         return f"criei a imagem: ela está na tela e salva na galeria, no álbum Rasante; {paga}. É a mais nova da galeria, se ela quiser publicar ou mandar", True
+
+    def _das_senhas(self, t):
+        """O cofre é do aparelho, e é ele quem responde. Chegou aqui por outro caminho (o assistente do computador, ou versão antiga): dizer «não guardei nenhuma» seria mentira."""
+        if not cofre.sobre(t):
+            return False
+        d = "As senhas ficam só no celular. Peça isso a ele, falando ou digitando."; self.diario.disse(t); self.diario.marcar(quem="atalho", fim="feito"); self.diario.fechar(); self._avisar_fala(d); return True
 
     def _senha_no_aparelho(self):
         """Quem ouve, guarda e digita a senha é o aparelho: aqui só se sabe se foi. `lugar`: o site da frente ou o pacote do aplicativo."""

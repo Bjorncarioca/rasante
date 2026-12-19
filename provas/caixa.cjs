@@ -36,6 +36,9 @@ let feitos = 0; const igual = (a, b, o) => { assert.deepStrictEqual(a, b, o); fe
     await diz(E('pronto'), { tipo: 'responder', texto, x, y }); await p.waitForTimeout(60); const b = await p.evaluate(() => { const r = (s) => { const q = document.querySelector(s).getBoundingClientRect(); return [q.left, q.top, q.right, q.bottom]; }; return [r('.r-aviso'), r('.r-parar')]; });
     const [a, c] = b; igual(a[0] < c[2] && a[2] > c[0] && a[1] < c[3] && a[3] > c[1], false, `o balão cobre o parar com o alvo em ${x},${y}: ${JSON.stringify(b)}`);
   }
+  // no celular a etiqueta é maior e fica mais embaixo (19/12/2026: o balão cobria o parar)
+  await p.addStyleTag({ content: '.r-topo{top:132px!important} .r-parar{width:44px!important;height:44px!important}' });
+  for (const y of [20, 70, 150, 230]) { await diz(E('ouvindo'), { tipo: 'responder', texto: 'Não guardei nenhuma senha.', x: 800, y }); const [a, c] = await p.evaluate(() => ['.r-aviso', '.r-parar'].map((s) => { const q = document.querySelector(s).getBoundingClientRect(); return [q.left, q.top, q.right, q.bottom]; })); igual(a[1] >= c[3] || a[3] <= c[1], true, `etiqueta baixa, alvo em ${y}: ${JSON.stringify([a, c])}`); }
   igual(erros, [], 'sem erro na página');
   // a janela: de ferramenta no Windows (o navegador não conta como cobertura) e solta o teclado por cima da janela dela
   const c = fs.readFileSync(path.join(__dirname, '../interface/camada/principal.js'), 'utf8'), t = c.slice(c.indexOf('function teclado('), c.indexOf('ipcMain.on(\'solido\'')); igual(/win = new BrowserWindow\(\{[^}]*\{[^}]*\} : process\.platform === 'win32' \? \{ type: 'toolbar' \}/.test(c), true, 'a camada é janela de ferramenta');

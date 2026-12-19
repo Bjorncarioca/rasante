@@ -326,7 +326,8 @@ class Rasante {
   const {x,y}=this.alvo,w=this.aviso.offsetWidth,h=this.aviso.offsetHeight
   const margem=Math.min(36,Math.max(9,(this.w-w)/4))
   this.aviso.style.left=Math.max(margem,Math.min(this.w-w-margem,x-w/2))+'px'
-  this.aviso.style.top=Math.max(8,Math.min(this.h-h-8,y>h+this.y+142?y-h-34:Math.max(y+34,this.y+106)))+'px'      // nunca por cima dos botões da ave: o de parar tem de estar sempre à mão
+  const q=this.parar.getBoundingClientRect(),piso=Math.max(this.y+106,q.height?q.bottom+14:0)      // nunca por cima dos botões da ave: o de parar tem de estar sempre à mão. Medido, porque no celular a etiqueta é maior e fica mais embaixo
+  this.aviso.style.top=Math.max(8,Math.min(this.h-h-8,y-h-34>piso?y-h-34:Math.max(y+34,piso)))+'px'
  }
  curva(a,b,t,d){
   const dx=b.x-a.x,dy=b.y-a.y,r=Math.min(184,Math.hypot(dx,dy)*.29)

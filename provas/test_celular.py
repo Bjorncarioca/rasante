@@ -682,6 +682,12 @@ class Inteiro(unittest.TestCase):
     def test_senha_quem_digita_e_ela(self):
         Ia.roteiro = [[{"acao": "digitar", "texto": "1234"}]]; a = self.liga(no("", 0, 0, 500, 100, e=1, f=1, s=1, v="")); a.manda(tipo="fala", texto="preenche para mim"); a.ate(lambda m: m["tipo"] == "responder" and "senha" in m["texto"]); self.assertEqual(a.feitos("digitar"), [])
 
+    def test_o_servidor_nao_fala_do_cofre(self):
+        """No Android simulado (19/12/2026): a senha estava guardada no aparelho, e quem digitou «quais senhas você guardou?» ouviu do servidor que não havia nenhuma."""
+        a = self.liga(no("Maria", 0, 300, 1080, 200, c=1))
+        for t in ("quais senhas você guardou?", "esquece a senha do Gmail"):
+            a.manda(tipo="pedido", texto=t); d = a.ate(lambda m: m["tipo"] == "responder")["texto"]; self.assertIn("só no celular", d, t); self.assertNotIn("nenhuma", d)
+
     def test_o_dedo_dela_pausa(self):
         Ia.roteiro = [[{"acao": "esperar", "segundos": 1}, {"acao": "clicar", "x": 60, "y": 230, "alvo": "Maria"}]]; a = self.liga(no("Maria", 0, 300, 1080, 200, c=1)); a.parada = True; a.manda(tipo="fala", texto="entra na conversa dela"); a.ate(lambda m: m["tipo"] == "foto"); time.sleep(.3); a.manda(tipo="toque"); a.ate(lambda m: m.get("estado") == "pausado"); self.assertEqual(a.feitos("tocar"), [])
 
