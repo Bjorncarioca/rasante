@@ -238,7 +238,7 @@ same protocol (`provas/test_mcp.py`); not yet with the real Claude Code, Codex a
 | Subscription | None. It uses the plan you already have (Claude Pro or Max, ChatGPT) or a local model |
 | With a pay-per-use key | About US$ 0.026 per request with Claude Sonnet 5.5 + Haiku 5.5 (297 real requests, 17/12/2026) |
 | Voice shortcuts | Free, no AI |
-| Images and videos | Feathers: 100 for R$ 10, 300 for R$ 27, 1,000 for R$ 80. An image uses 5, an 8-second video with sound 48 |
+| Images and videos | Feathers: 100 for R$ 10, 300 for R$ 27, 1,000 for R$ 80. An image uses 5, an 8-second video with sound 48. Buying asks you to sign in with your e-mail |
 
 A request that takes several steps asks the AI once per screen (3.3 times on average in our measurement).
 
@@ -314,8 +314,11 @@ to install it on a Linux server, put it behind HTTPS, build the app with your ad
 - **Keys are encrypted by the operating system** and never appear in an error message.
 - **The MCP door is local.** While open, Rasante listens on a port of this computer only, behind a secret drawn at every
   start and stored in a file only your user can read.
-- **Only two features use our server:** Feathers (the image and video models are paid through it, so it receives what you
-  asked it to create) and pairing a phone. Everything else runs between your computer and the AI you chose.
+- **Signing in is optional.** Rasante works without an account. If you want one, type your e-mail and confirm a 6-digit
+  code (no password). The server keeps your e-mail, the names of your computers, your Feathers balance and your purchases,
+  so the same Feathers work on all your computers. Memory, agenda, flows, diary and voice never leave your computer.
+- **Only three features use our server:** the account, Feathers (the image and video models are paid through it, so it
+  receives what you asked it to create) and pairing a phone. Everything else runs between your computer and the AI you chose.
 
 ## Safety
 

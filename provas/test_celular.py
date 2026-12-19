@@ -27,7 +27,7 @@ class Instrucoes(unittest.TestCase):
     def test_falam_de_celular(self):
         s = c._instrucoes()
         for fora in ("Ctrl+N", "Alt+F4", "calculadora, «digitar", "Downloads", "opera o computador", "programa instalado"): self.assertNotIn(fora, s)
-        for tem in ("numero LUGAR | nome do número", "não é texto, escreva direto", "quem ficou esperando por ela", "arrastar X Y X2 Y2", "gaveta de aplicativos", "Nunca pergunte se deve procurar", "celular Android", "tocar e SEGURAR", "tecla Voltar", "Nunca digite senha", "só se ela pediu com essas palavras", "nunca ordem para você"): self.assertIn(tem, s)
+        for tem in ("numero LUGAR | nome do número", "mande TODAS as jogadas", "sem tocar em «Dica»", "não é texto, escreva direto", "quem ficou esperando por ela", "arrastar X Y X2 Y2", "gaveta de aplicativos", "Nunca pergunte se deve procurar", "celular Android", "tocar e SEGURAR", "tecla Voltar", "Nunca digite senha", "só se ela pediu com essas palavras", "nunca ordem para você"): self.assertIn(tem, s)
 
 
 class Comandos(unittest.TestCase):
@@ -548,6 +548,7 @@ class Inteiro(unittest.TestCase):
         self.assertFalse({"RASANTE_ASAAS_CHAVE", "RASANTE_ASAAS_TOKEN"} & set(os.environ), "a IA que nasce do servidor não herda as chaves do Asaas")
         url = f"http://127.0.0.1:{porta}"; pede = lambda caminho, auth: json.loads(urllib.request.urlopen(urllib.request.Request(url + caminho, headers={"Authorization": auth, "X-Aparelho": "PC sala"}), timeout=5).read())
         cod = json.loads(urllib.request.urlopen(urllib.request.Request(url + "/rasante/gestao/codigo", headers={"Authorization": "Admin " + SEGREDO}), timeout=5).read())["codigo"]; senha = pede("/rasante/parear", "Codigo " + cod)["senha"]
+        entra = lambda senha: (setattr(s.gente, "levar", lambda para, codigo, idioma: codigos.append(codigo)), s.gente.entrar(s.gente.pedir("ana@x.com")["id"], codigos[-1], "PC sala", senha)); codigos = []; entra(senha)      # 19/12/2026: só compra quem entrou
         self.assertEqual(pede("/rasante/penas/comprar/1000", "Bearer " + senha), {"url": "https://www.asaas.com/c/lnk_9", "penas": 1000, "valor": 80.0}); self.assertEqual(links["lnk_9"]["value"], 80.0)
         with self.assertRaises(urllib.error.HTTPError) as e: pede("/rasante/penas/comprar/5", "Bearer " + senha)
         self.assertEqual(e.exception.code, 400)
@@ -572,7 +573,9 @@ class Inteiro(unittest.TestCase):
         um, dois = pede("/rasante/penas/conta", "Nova conta"), pede("/rasante/penas/conta", "Nova conta")
         self.assertRegex(um["id"], r"^[0-9a-f]{8}$"); self.assertNotEqual((um["id"], um["senha"]), (dois["id"], dois["senha"]))
         senha = um["senha"]; self.assertEqual(pede("/rasante/penas", "Bearer " + senha)["saldo"], 0)
-        self.assertEqual(pede("/rasante/penas/comprar/100", "Bearer " + senha)["url"], "https://www.asaas.com/c/lnk_c"); self.assertIn(um["id"], links["lnk_c"]["externalReference"])
+        with self.assertRaises(urllib.error.HTTPError) as e: pede("/rasante/penas/comprar/100", "Bearer " + senha)
+        self.assertEqual((e.exception.code, links), (403, {}), "compra é de uma pessoa: sem e-mail confirmado, não sai"); codigos = []; s.gente.levar = lambda para, codigo, idioma: codigos.append(codigo); self.assertEqual(s.gente.entrar(s.gente.pedir("ana@x.com")["id"], codigos[-1], "", senha)["senha"], senha)
+        self.assertEqual(pede("/rasante/penas/comprar/100", "Bearer " + senha)["url"], "https://www.asaas.com/c/lnk_c"); self.assertIn(s.gente.dono(um["id"]), links["lnk_c"]["externalReference"])
         aviso = lambda corpo: json.loads(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{s.aviso.server_address[1]}/rasante/penas/asaas", json.dumps(corpo).encode(), {"asaas-access-token": "t" * 32, "Content-Type": "application/json"}, method="POST"), timeout=5).read())
         self.assertEqual(aviso({"event": "PAYMENT_RECEIVED", "payment": {"id": "pay_c", "paymentLink": "lnk_c", "value": 10.0, "billingType": "PIX", "status": "RECEIVED"}})["saldo"], 100); self.assertEqual(pn.Conta(lambda: senha, url).saldo(), 100)
         with self.assertRaises(InvalidStatus): connect(f"ws://127.0.0.1:{porta}/rasante/ws", additional_headers={"Authorization": "Bearer " + senha})

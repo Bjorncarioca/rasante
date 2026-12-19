@@ -32,7 +32,7 @@ OUVINTES.push((m) => {
 });
 
 // ── modo de voz, e o que ficou para depois na conversa com a ave ──
-const FICOU = { voz: ['A sua voz', 'Para ele obedecer só a você'], ia: ['Quem pensa', 'A inteligência que ele usa nos pedidos difíceis'], fala: ['A voz do Rasante', 'Como ele fala com você'], atalho: ['O atalho', 'As teclas que abrem o Rasante'], sozinho: ['Agenda e fluxos', 'O que ele faz sozinho na hora marcada'], licencas: ['Licenças do Mac', 'Microfone, tela e acessibilidade'] };
+const FICOU = { conta: ['A sua conta', 'Entrar com o e-mail, para ter as Penas em todos os seus computadores'], voz: ['A sua voz', 'Para ele obedecer só a você'], ia: ['Quem pensa', 'A inteligência que ele usa nos pedidos difíceis'], fala: ['A voz do Rasante', 'Como ele fala com você'], atalho: ['O atalho', 'As teclas que abrem o Rasante'], sozinho: ['Agenda e fluxos', 'O que ele faz sozinho na hora marcada'], licencas: ['Licenças do Mac', 'Microfone, tela e acessibilidade'] };
 function pintarPendentes() {
   $('acessivel').checked = !!cfg.acessivel; const l = (cfg.chegada?.depois || []).filter((k) => FICOU[k] && !(k === 'atalho' && cfg.atalho_provado)); $('pendentes').replaceChildren(); if (!l.length) return;
   $('pendentes').append(novo('h2', '', 'Ficou para depois'), ...l.map((k) => { const d = novo('div', 'o'), b = botao('b2', 'Retomar', () => ponte.chegada(k), `Retomar: ${FICOU[k][0]}`); d.append(novo('b', '', FICOU[k][0]), b, novo('small', '', FICOU[k][1])); return d; }));

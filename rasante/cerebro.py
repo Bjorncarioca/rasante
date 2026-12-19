@@ -84,6 +84,8 @@ def achar_claude():
     return [c]
 
 
+PENSA = 100                                                   # e pensando sem escrever nada, por mais que dê sinal de vida (19/12/2026: um Sudoku difícil leva de 17 a 40 s)
+JOGADAS = {"clicar", "arrastar", "lembrar", "tarefa"}, 60      # só toques, um atrás do outro (um jogo inteiro): vale uma fila maior que as 6 de sempre
 PRAZO = 9                                                     # segundos sem chegar nem uma letra: a sessão emudeceu. Texto comprido que vem vindo não é silêncio
 
 # ── o que a IA escreve ──
@@ -175,7 +177,7 @@ class Resposta:
         *inteiras, resto = self.dito[self.lido:].split("\n"); self.lido = len(self.dito) - len(resto)
         for l in inteiras + ([resto] if fim else []):
             a = None if self.torta else ler_linha(l, self.fator)
-            if a and len(self.acoes) < 6:
+            if a and len(self.acoes) < (JOGADAS[1] if a["acao"] in JOGADAS[0] and all(x["acao"] in JOGADAS[0] for x in self.acoes) else 6):
                 self.s = self.s or time.perf_counter() - self.t0; self.acoes.append(a)
             elif l.strip() and self.acoes:                    # linha estragada depois de uma boa: o resto contava com ela
                 self.torta = True
@@ -188,6 +190,10 @@ class Resposta:
                 self.acoes.append({"acao": "ouvir", "torto": self.dito[:200]}); self.s = time.perf_counter() - self.t0
             self.fim.set(); self.cv.notify_all()
 
+    def muda(self):
+        """Parou de dar sinal, ou pensa há tempo demais sem escrever uma letra."""
+        t = time.perf_counter(); return t - self.vida > self.prazo or not self.dito and t - self.t0 > max(PENSA, self.prazo)
+
     def tem(self):
         return bool(self.acoes) or self.fim.is_set()
 
@@ -197,7 +203,7 @@ class Resposta:
             while len(self.acoes) <= i and not self.fim.is_set():
                 if self.largar():
                     raise Cancelado
-                if time.perf_counter() - self.vida > self.prazo:
+                if self.muda():
                     raise RuntimeError("a IA não respondeu a tempo")
                 with self.cv:
                     self.cv.wait_for(lambda: len(self.acoes) > i or self.fim.is_set(), .05)
@@ -253,6 +259,7 @@ class CerebroClaude:
             if r is None:
                 continue
             if d.get("type") == "stream_event":
+                r.vida = time.perf_counter()                   # pensando antes de escrever: está viva (19/12/2026: os jogos do LinkedIn caíam aqui, «a IA não respondeu»)
                 delta = d["event"].get("delta") or {}
                 if delta.get("type") == "text_delta":
                     r.mais(delta["text"])
@@ -354,7 +361,7 @@ class CerebroDuplo:
                 if rapida:
                     rapida.valer(None)
                 raise Cancelado
-            if time.perf_counter() - c.vida > c.prazo:
+            if c.muda():
                 self.doente = True; raise RuntimeError("a IA não respondeu a tempo")
             time.sleep(.004)
         self.quem = "cuidadosa"

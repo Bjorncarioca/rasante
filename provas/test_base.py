@@ -1,5 +1,5 @@
 """As regras que o programa segura sozinho. python -X utf8 -m unittest provas/test_base.py"""
-import os, re, sys, threading, time, types, unittest
+import json, os, re, sys, threading, time, types, unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from rasante import travas as t
 from rasante import rota
@@ -236,6 +236,35 @@ class Dupla(unittest.TestCase):
             with self.assertRaises(RuntimeError): list(d.decidir(self.F, "x"))
             self.assertLess(time.perf_counter() - t0, .6); self.assertTrue(d.doente)
         finally: ce.PRAZO = antes
+
+    def test_pensar_calada_nao_e_silencio(self):
+        """Uso real, 19/12/2026, 0h41: «joga esse jogo Zip para mim». A IA pensava 17 s dando sinal a cada 1,2 s, e o Rasante dizia «A IA não respondeu. Pode repetir?» aos 9."""
+        from rasante import cerebro as ce
+        antes = ce.PRAZO, ce.PENSA; ce.PRAZO = .25; linha = lambda t, **k: json.dumps({"type": "stream_event", "event": {"type": t, **k}}) + "\n"
+
+        def pensa(vezes, fim):
+            c = CerebroClaude.__new__(CerebroClaude); c.agora = Resposta(); c.pequena, c.modelo = False, "x"; pensando = linha("content_block_delta", delta={"type": "thinking_delta", "thinking": ""})
+
+            def sai():
+                yield linha("content_block_start", content_block={"type": "thinking"})
+                for _ in range(vezes): time.sleep(.1); yield pensando
+                yield from fim
+            c.p = types.SimpleNamespace(stdout=sai()); threading.Thread(target=c._ler, daemon=True).start(); return c.agora
+        try:
+            fim = [linha("content_block_delta", delta={"type": "text_delta", "text": "clicar 5 6\n"}), json.dumps({"type": "result", "result": "ok"}) + "\n"]
+            for quem in ("iterando", "decidindo"):
+                r = pensa(7, fim)
+                if quem == "iterando": self.assertEqual([a["x"] for a in r], [5]); continue
+                d = self.nova((.0, ""), (.0, "ouvir\n")); d.c.pedir = lambda *a, **k: r; self.assertEqual([a["x"] for a in d.decidir(self.F, "x")], [5])
+            ce.PENSA = .4; t0 = time.perf_counter()
+            with self.assertRaises(RuntimeError): list(pensa(30, []))
+            self.assertTrue(.35 < time.perf_counter() - t0 < .9, "pensar também tem fim")
+        finally: ce.PRAZO, ce.PENSA = antes
+
+    def test_um_jogo_inteiro_cabe_numa_resposta(self):
+        r = Resposta(); r.mais("lembrar Solução: 6 5 2\n" + "".join(f"clicar {i} 9\n" for i in range(80)) + "tarefa Jogando\n"); self.assertEqual(len(r.acoes), 60); self.assertEqual([a["x"] for a in r.acoes[1:]], list(range(59)))
+        r = Resposta(); r.mais("".join(f"clicar {i} 9\ndigitar a\n" for i in range(9))); self.assertEqual(len(r.acoes), 6, "o que não é só toque segue com a fila curta")
+        r = Resposta(); r.mais("".join("tecla Tab\n" for _ in range(9))); self.assertEqual(len(r.acoes), 6)
 
     def test_mandou_parar_nao_espera_a_ia(self):
         d = self.nova((.9, "ouvir\n"), (.9, "tecla Tab\n")); t0 = time.perf_counter()

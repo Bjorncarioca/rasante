@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld('ponte', {
   ajustesDoMicrofone: () => ipcRenderer.invoke('abrir-som'),
   pedirLicenca: (q) => ipcRenderer.invoke('licenca-pedir', String(q)),
   pedir: (t, rotina) => ipcRenderer.invoke('pedir', String(t), !!rotina),
+  conta: (que, x) => ipcRenderer.invoke('conta', String(que), x),
   penas: (q) => ipcRenderer.invoke('penas', String(q || '')),
   comprarPenas: (p) => ipcRenderer.invoke('penas-comprar', String(p)),
   criacoes: () => ipcRenderer.invoke('criacoes'),

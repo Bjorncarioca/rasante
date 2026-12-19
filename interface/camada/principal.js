@@ -4,7 +4,7 @@ const { spawn } = require('child_process');
 const crypto = require('crypto'), fs = require('fs'), net = require('net'), path = require('path'), agenda = require('./agenda.js'), mac = require('./mac.js'), { MAC } = mac;
 
 const RAIZ = path.resolve(__dirname, '..', '..'), PROVA = process.env.RASANTE_PROVA || '';      // prova: 'camada' (sem motor), 'visivel' (sem motor e a foto enxerga a camada)
-const PADRAO = { atalho: 'Control+Shift+Space', atalho_ver: {}, atalho_provado: '', modelo: 'claude-sonnet-5-5', velocidade: 1, veu: 1, legenda: true, instrucoes: '', sites: '', rotinas: '', microfone: '', dormir_min: 30, pronto: true, gravar: false, chamar: false, so_eu: true, diario: false, passeio: 0, aprender: false, fora: {}, agenda: {}, provedor: 'claude', modelos: {}, esforcos: {}, rapidos: {}, provedores: {}, reservas: [], provados: {}, trocar: true, abertura: true, falar: false, acessivel: false, voz_dele: '', voz_rapidez: 1, chegada: {}, sem_mouse: true, notas: '', privado: false, autonomia: false, falar_tudo: false };      // microfone aberto, diário e aprender com o uso, só se a pessoa ligar. `fora`: o que ele aprendeu e ela tirou; `agenda`: a rotina → quando se faz sozinha
+const PADRAO = { atalho: 'Control+Shift+Space', atalho_ver: {}, atalho_provado: '', modelo: 'claude-sonnet-5-5', velocidade: 1, veu: 1, legenda: true, instrucoes: '', sites: '', rotinas: '', microfone: '', dormir_min: 30, pronto: true, gravar: false, chamar: false, so_eu: true, diario: false, passeio: 0, aprender: false, fora: {}, agenda: {}, provedor: 'claude', modelos: {}, esforcos: {}, rapidos: {}, provedores: {}, reservas: [], provados: {}, trocar: true, abertura: true, falar: false, acessivel: false, voz_dele: '', voz_rapidez: 1, chegada: {}, conta: '', sem_mouse: true, notas: '', privado: false, autonomia: false, falar_tudo: false };      // microfone aberto, diário e aprender com o uso, só se a pessoa ligar. `fora`: o que ele aprendeu e ela tirou; `agenda`: a rotina → quando se faz sozinha
 let cfg, win, tray, servidor, motor, linha, aberto = false, area = null, solido = false, digitando = false, wcfg, wche;
 
 const arquivo = () => path.join(app.getPath('userData'), 'config.json');
@@ -29,7 +29,7 @@ function criarCamada() {
 }
 const esconder = (sim) => win.setContentProtection(sim && PROVA !== 'visivel');      // a pessoa vê; a foto que a IA recebe e os gravadores de tela, não. No modo de gravação a camada aparece no vídeo, e o motor fotografa pela lente (`lente.py`), que a deixa de fora
 const PASTA = () => app.getPath('userData');
-const paraMotor = () => { if (win && !win.isDestroyed()) mandar({ tipo: 'config', ...cfg, mic_limpo: !PROVA, obras: OBRAS(), fluxos: sozinho ? sozinho.frases() : [], chaves: lerChaves(), pasta: PASTA(), janela_pid: process.pid, janela: Number(win.getNativeWindowHandle().readBigUInt64LE()) }); };
+const paraMotor = () => { if (win && !win.isDestroyed()) mandar({ tipo: 'config', ...cfg, conta: undefined, chegada: undefined, mic_limpo: !PROVA, obras: OBRAS(), fluxos: sozinho ? sozinho.frases() : [], chaves: lerChaves(), pasta: PASTA(), janela_pid: process.pid, janela: Number(win.getNativeWindowHandle().readBigUInt64LE()) }); };
 function gravarTela(sim) {                                     // quem vai fotografar sabe antes de a camada aparecer, e só esquece depois de ela sumir
   gravar({ ...cfg, gravar: sim }); menu(); mostrar({ tipo: 'config', gravar: sim });
   if (sim) { paraMotor(); setTimeout(() => esconder(!cfg.gravar), 200); } else { esconder(true); setTimeout(paraMotor, 200); }
@@ -71,7 +71,7 @@ function ouvir(pronto) {
       }
     });
     s.on('error', () => {});
-    s.on('close', () => { if (dentro) { linha = null; sozinho?.caiu(); if (aberto) fechar('O motor do Rasante parou.'); } });
+    s.on('close', () => { if (dentro) { linha = null; criando = []; sozinho?.caiu(); if (aberto) fechar('O motor do Rasante parou.'); } });
   });
   servidor.senha = senha; servidor.listen(0, '127.0.0.1', pronto);
 }
@@ -114,6 +114,7 @@ function receber(m) {
   if (m.tipo === 'mic') { if (!PROVA) microfone(m); return; }
   if (m.tipo === 'falar') { const w = m.onde === 'painel' && [wche, wcfg].find(vivo); if (w) w.webContents.send('msg', m); else if (m.onde === 'painel') mandar({ tipo: 'tocou', id: m.id }); else mostrar(m); return; }
   if (m.tipo === 'calar') { aosPaineis(m); mostrar(m); return; }
+  if (m.tipo === 'criar') criando = m.estado === 'comecou' ? [...criando, Date.now()] : criando.slice(1);
   if (m.tipo === 'criar' && m.estado === 'pronta') { ultimaObra = m.arquivo || ''; if (wcfg && !wcfg.isDestroyed()) wcfg.webContents.send('msg', { tipo: 'criou' }); if (win && !win.isDestroyed() && !win.isVisible()) abrir(); }      // o vídeo fica pronto depois: a camada aparece para mostrar
   if (['nivel', 'vozes', 'baixando-voz', 'dito', 'cadastro'].includes(m.tipo)) { aosPaineis(m); return; }
   if (m.tipo === 'abrir') { if (sozinho.vivo() && vivo(wcfg) && !wcfg.isMinimized()) { voltaPainel = true; wcfg.minimize(); } abrir(); return; }                   // disseram «Rasante, ativar»
@@ -224,15 +225,28 @@ function parear(link) {
     let b = ''; r.setEncoding('utf8'); r.on('data', (d) => { b += d; }); r.on('end', () => { let s = ''; try { s = JSON.parse(b).senha || ''; } catch { /* resposta torta */ } aviso(r.statusCode === 200 && s && guardarChave('rasante', s) ? 'Conta do Rasante ligada neste computador' : 'O código não valeu: peça outro no Admin'); });
   }).on('error', () => aviso('Não alcancei o servidor do Rasante')).on('timeout', function () { this.destroy(); });
 }
-// quem baixou o Rasante não tem Admin: na primeira compra o servidor abre uma conta só de Penas, e a senha fica no cofre do computador
-function abrirConta() {
+// a conta da pessoa (19/12/2026): entra com o e-mail e um código. A senha do aparelho vem do servidor e fica no cofre do computador; o painel só vê o e-mail
+function daConta(que, corpo) {
   return new Promise((ok) => {
-    require('https').get(SERVIDOR + '/rasante/penas/conta', { headers: { Authorization: 'Nova conta', 'X-Aparelho': ('PC ' + require('os').hostname()).slice(0, 40), 'User-Agent': 'Rasante' }, timeout: 15000 }, (r) => {
-      let b = ''; r.setEncoding('utf8'); r.on('data', (d) => { b += d; }); r.on('end', () => { let s = ''; try { s = JSON.parse(b).senha || ''; } catch { /* resposta torta */ } ok(r.statusCode === 200 && !!s && guardarChave('rasante', s)); });
-    }).on('error', () => ok(false)).on('timeout', function () { this.destroy(); });
+    const s = lerChaves().rasante, b = JSON.stringify(corpo), r = require('https').request(SERVIDOR + '/rasante/conta/' + que, { method: 'POST', headers: { ...(s ? { Authorization: 'Bearer ' + s } : {}), 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(b), 'User-Agent': 'Rasante' }, timeout: 40000 }, (x) => {
+      let t = ''; x.setEncoding('utf8'); x.on('data', (d) => { t += d; }); x.on('end', () => { let d = {}; try { d = JSON.parse(t); } catch { /* resposta torta */ } ok(x.statusCode === 200 ? d : { erro: d.erro || (x.statusCode === 429 || x.statusCode === 503 ? 'Muitos pedidos agora. Espere um minuto.' : 'O servidor respondeu torto. Tente de novo em instantes.') }); });
+    });
+    r.on('error', () => ok({ erro: 'Não alcancei o servidor do Rasante. Confira a internet.' })).on('timeout', function () { this.destroy(); }); r.end(b);
   });
 }
-let ultimaObra = '';
+const comConta = (email) => { const { conta, ...ok } = cfg.chegada.ok || {}; return { conta: email, chegada: { ...cfg.chegada, ok: email ? { ...ok, conta: email } : ok, ...(email ? { depois: (cfg.chegada.depois || []).filter((k) => k !== 'conta') } : {}) } }; };      // o e-mail também fica no que a chegada anotou: quem sai leva os dois
+const contaMudou = (email) => { clearInterval(vigiaCompra); vigiaCompra = null; aplicar(comConta(email)); if (wcfg && !wcfg.isDestroyed()) wcfg.webContents.send('msg', { tipo: 'conta', email }); };
+ipcMain.handle('conta', async (_, que, x) => {
+  if (que === 'ver') return { email: lerChaves().rasante ? cfg.conta || '' : '' };
+  if (que === 'codigo') return daConta('codigo', { email: String(x?.email || '').slice(0, 200), idioma: String(app.getLocale()).startsWith('pt') ? 'pt' : 'en' });
+  if (que === 'entrar') {
+    const r = await daConta('entrar', { id: String(x?.id || ''), codigo: String(x?.codigo || ''), aparelho: ('PC ' + require('os').hostname()).slice(0, 40) }); if (r.erro) return { erro: r.erro };
+    if (!r.senha || !guardarChave('rasante', r.senha)) return { erro: 'Não consegui guardar a entrada no cofre deste computador.' }; contaMudou(r.email); return { email: r.email, nova: !!r.nova };
+  }
+  if (que === 'sair') { if (criando.some((t) => Date.now() - t < 11 * 60000)) return { erro: 'Ainda estou criando para você. Espere ficar pronto para sair: as Penas já foram separadas.' }; const r = await daConta('sair', {}); if (!r.fica) guardarChave('rasante', ''); contaMudou(''); return { email: '' }; }      // sem internet, sai deste computador do mesmo jeito
+  return { erro: 'conta' };
+});
+let ultimaObra = '', criando = [];      // `criando`: quando começou cada imagem ou vídeo que ainda não acabou
 // as Penas no painel: saldo, extrato e o que a ave já criou. Quem fala com o servidor é a casca, com a senha que está no cofre
 const OBRAS = () => path.join(app.getPath('pictures'), 'Rasante');
 function dasPenas(caminho) {
@@ -243,7 +257,7 @@ function dasPenas(caminho) {
     }).on('error', () => ok({ conta: true, erro: 'Sem internet agora' })).on('timeout', function () { this.destroy(); });
   });
 }
-ipcMain.handle('penas', (_, q) => dasPenas(q === 'extrato' ? '/extrato' : ''));
+ipcMain.handle('penas', async (_, q) => { const d = await dasPenas(q === 'extrato' ? '/extrato' : ''); if (!q && d.conta && typeof d.email === 'string' && d.email !== (cfg.conta || '')) aplicar(comConta(d.email)); else if (!q && !d.conta && cfg.conta) aplicar(comConta('')); return d; });
 // a compra abre no navegador; a casca confere o saldo a cada 5 s por até 15 min, mesmo com o painel fechado, e quando as Penas chegam a ave comemora na tela
 let vigiaCompra = null;
 function vigiarCompra(antes) {
@@ -257,9 +271,9 @@ function vigiarCompra(antes) {
 }
 ipcMain.handle('penas-comprar', async (_, pacote) => {      // a página de pagamento do Asaas abre no navegador dela; só endereço do Asaas
   if (!['100', '300', '1000'].includes(String(pacote))) return { erro: 'pacote' };
-  if (!lerChaves().rasante && !(await abrirConta())) return { erro: 'Não consegui abrir a sua conta agora. Confira a internet e tente de novo.' };
-  const antes = (await dasPenas('')).saldo || 0, d = await dasPenas('/comprar/' + pacote); if (d.url && /^https:\/\/(www\.)?asaas\.com\//.test(d.url)) { shell.openExternal(d.url); vigiarCompra(antes); return { ok: true, penas: d.penas, valor: d.valor }; }
-  return { erro: d.conta === false ? 'conta' : d.erro || 'Não consegui abrir o pagamento agora.' };
+  if (!lerChaves().rasante) return { erro: 'entrar' };
+  const antes = (await dasPenas('')).saldo || 0, d = await dasPenas('/comprar/' + pacote); if (d.entrar) return { erro: 'entrar' }; if (d.url && /^https:\/\/(www\.)?asaas\.com\//.test(d.url)) { shell.openExternal(d.url); vigiarCompra(antes); return { ok: true, penas: d.penas, valor: d.valor }; }
+  return { erro: d.conta === false ? 'entrar' : d.erro || 'Não consegui abrir o pagamento agora.' };
 });
 ipcMain.handle('criacoes', async () => {
   let l = []; try { l = fs.readdirSync(OBRAS()).filter((n) => /\.(png|jpe?g|mp4)$/i.test(n)).map((n) => ({ n, t: fs.statSync(path.join(OBRAS(), n)).mtimeMs })).sort((a, b) => b.t - a.t).slice(0, 24); } catch { return []; }
