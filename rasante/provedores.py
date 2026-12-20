@@ -160,6 +160,15 @@ def abrir(cfg, qual, sistema=cerebro.SISTEMA, conta=None, ao_limite=None):
     return cerebro.CerebroDuplo(m, None, sistema, lambda modelo, sistema, pequena=False: vestir(sessao(cfg, p, modelo, sistema)))
 
 
+def escritor(cfg, qual, sistema, conta=None, ao_limite=None):
+    """Uma sessão só, para escrever com calma: a resposta é o texto inteiro (`Resposta.dito`), e não ações. No Claude é o Opus, leve (escreve em 8 a 16 s; no médio, 13 a 21), que nos jogos difíceis venceu onde o Sonnet perdia (20/12/2026), e são poucas perguntas por partida."""
+    p = um(cfg, qual)
+    if not p:
+        raise RuntimeError("esse provedor não existe mais")
+    m = modelo_de(cfg, p); m = "claude-opus-5-5" if p["tipo"] == "claude" and re.search("sonnet|haiku", m) else m; s = cerebro.CerebroClaude(m, e if (e := esforco_de(cfg, p, m)) in ("medium", "high", "xhigh", "max") else "low", sistema) if p["tipo"] == "claude" else sessao(cfg, p, m, sistema)
+    s.provedor, s.conta, s.ao_limite = p["id"], conta, (lambda j: ao_limite(p["id"], j)) if ao_limite else None; return s
+
+
 def sessao(cfg, p, modelo, sistema):
     e, depressa = esforco_de(cfg, p, modelo), rapido_de(cfg, p, modelo)
     if p["tipo"] == "codex":

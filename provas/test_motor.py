@@ -102,6 +102,11 @@ class Motor(unittest.TestCase):
     def abre(self, **k):
         self.manda(tipo="config", modelo="claude-sonnet-5-5", velocidade=1, instrucoes="", dormir_min=5, **k); self.manda(tipo="abrir"); self.ate(lambda v: v == {"tipo": "estado", "estado": "ouvindo"})
 
+    def test_fechou_a_ave_fecha_a_sessao_que_escreve_os_jogos(self):
+        fechou = []; self.abre(); self.m.jogador = types.SimpleNamespace(fechar=lambda: fechou.append(1)); self.m.aberto.clear(); fim = time.time() + 4
+        while not fechou and time.time() < fim: time.sleep(.02)
+        self.assertEqual(fechou, [1], "a sessão do Opus ficava aberta para sempre")
+
     def test_liga_a_voz_e_abre_o_painel_falando(self):
         self.abre(falar=False); self.manda(tipo="acao", acao="pedido:Rasante, liga a sua voz"); a = self.ate(lambda v: v["tipo"] == "ajuste"); self.assertEqual(a["cfg"], {"falar": True}); self.assertTrue(self.m.cfg["falar"])
         self.ate(lambda v: v["tipo"] == "responder" and "falando" in v["texto"]); self.manda(tipo="acao", acao="pedido:abre as Penas"); self.assertEqual(self.ate(lambda v: v["tipo"] == "configurar")["onde"], "penas")

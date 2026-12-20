@@ -29,6 +29,7 @@ perguntar pergunta curta
 pronto frase curta
 tarefa 2 a 4 palavras
 criar imagem|video 16:9|9:16|1:1 descrição do que ela quer ver
+jogar X Y LARGURA ALTURA reflexo|turno «BOTÃO QUE COMEÇA» NOME DO JOGO: a regra em uma ou duas frases
 rasante liga_voz|desliga_voz|painel|penas|ajustes|vozes|senhas
 senha LOGIN
 Como usar:
@@ -47,6 +48,7 @@ Como usar:
 - Para apontar um trecho escrito, «achar» é exato; «anotar» é para figura, botão ou área.
 - «ouvir» = ainda não dá para entender ou falta o resto da frase. «esperar» = a tela está carregando (o programa vigia e devolve a tela assim que ela mudar: uma vez basta). «ignorar» = ela claramente falou com outra pessoa.
 - «criar» faz uma imagem ou um vídeo NOVO por IA e mostra na tela: só quando ela pedir isso (gasta Penas dela). Descreva em português, com o que ela disse e o que a tela mostra, se ela apontou algo («faz uma imagem disso»). 9:16 para story ou celular, 1:1 para feed.
+- «jogar» joga sozinho, só quando ela pede para VOCÊ jogar (abrir um jogo, ou falar de um, não é isso), e nunca com dinheiro (cassino, aposta) nem on-line contra outras pessoas: jogo de REFLEXO (bola, nave, obstáculo, alvo que some), em milésimos, e de tabuleiro com peças simples contra o computador (quatro em linha, velha, damas), pensando várias jogadas à frente. X Y é o canto de cima à esquerda do campo, sem os menus; a regra diz quem é você na tela, o que controla, o que é bom e ruim e como se vence («sou a raquete azul, o mouse a move; não deixar a bola passar»). «reflexo» ou «turno» (tabuleiro que espera a vez). Escolha antes, com cliques, o jogo e o nível, mas NÃO comece a partida: diga em «» o que a começa (o nome do botão, como «Jogar»; «tecla space»; «clique»; ou «já começou», se está correndo), e ele mesmo aperta, com a estratégia já pronta: «jogar 100 120 960 600 reflexo «Jogar» Tênis: sou a raquete azul, o mouse a move…» (o nome do jogo, sempre o mesmo, sem o nível: é por ele que se lembra do que já aprendeu). Conte na regra tudo o que a tela de entrada diz, com a COR de cada peça. Ele volta quando a partida parar. Cartas, palavras, sudoku e figuras são com cliques.
 - «rasante» mexe em você mesmo: ligar ou desligar a sua voz (responder falando), abrir o seu painel, as Penas, os ajustes ou as vozes. Use quando ela pedir algo sobre você; essas opções existem, nunca diga que não.
 - «tarefa» = o que você está fazendo («Lançando o gasto»). Mande por último, só em trabalho de vários passos, na primeira vez e quando mudar.
 Regras:
@@ -93,6 +95,11 @@ PRAZO = 9                                                     # segundos sem che
 
 # ── o que a IA escreve ──
 FORMAS = ("circulo", "seta", "sublinhado", "numero")
+def sem_jogo(s):
+    """As instruções sem o «jogar»: no Mac, no Linux e no celular ainda não há olho nem mão rápidos."""
+    return re.sub(r"^(?:jogar X Y|- «jogar» ).*\n", "", s, flags=re.M)
+
+
 _XY = r"\(?(\d{1,5})[ ,]+(\d{1,5})\)?[ ,|:]*"
 PONTO = re.compile(r"^(?:clicar|duplo) +\(?(\d{1,5})[ ,]+(\d{1,5})\b(?=.)", re.M)
 NUMERO = re.compile(r"^(?:clicar|duplo) +(?:#(\d{1,4})(?=\D)|(?!\d)[^\n]*?#(\d{1,4})[ .]*\n)", re.M)      # «clicar #12»: o ponto é o do item 12 da lista, e quem sabe onde ele está é a tela
@@ -126,6 +133,8 @@ def ler_linha(linha, fator=1.0):
         return {"acao": q, "diz": resto[:300]} if resto or q == "pronto" else None
     if q == "entrar" and resto:
         return {"acao": q, "alvo": resto.strip("«»\"“” ")[:120]}
+    if q == "jogar" and (m := re.fullmatch(_XY + _XY + r"(?:(reflexo|turno)[\s:,|]*)?(?:«([^»]{1,40})»[\s:,.]*)?(.*)", resto, re.I)):      # quem joga é `partida.py`; ele mesmo aperta o que começa a partida, com a estratégia já pronta
+        i = liso(m[6] or ""); return {"acao": q, "x": n(m[1]), "y": n(m[2]), "l": n(m[3]), "a": n(m[4]), "turno": (m[5] or "").lower() == "turno", "inicio": "ja" if not i or i.startswith(("ja ", "ja", "nada")) and "jogar" not in i else m[6].strip(), "texto": m[7].strip()[:600]}
     if q == "achar" and len(resto) > 1:
         return {"acao": q, "texto": resto.strip("«»\"“” ")[:200]}
     if q == "escrever" and resto:

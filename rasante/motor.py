@@ -27,6 +27,10 @@ def telas():
     return telas_windows
 
 
+class _NaoJogo(RuntimeError):
+    pass
+
+
 class Motor:
     """Um por processo. As peças pesadas (modelo de voz e sessão da IA) ficam quentes entre uma abertura e outra; o microfone só fica ligado com o Rasante aberto."""
 
@@ -52,7 +56,7 @@ class Motor:
                 self.senhas = cofre.Cofre(pasta) if pasta else None; self.saber = aprender.Saber(pasta); self.uso = provedores.Uso(os.path.join(pasta, "uso.json") if pasta else ""); self.vistos = _ler(os.path.join(pasta, "limites.json")) if pasta else {}; self.limites = {i: j for i in self.vistos if (j := self._ainda_vale(i))}
             self._juntar()
             if pasta and (velho.get("pasta"), velho.get("diario")) != (pasta, m.get("diario")):
-                self.diario = Diario(os.path.join(pasta, "diario") if m.get("diario") else ""); self.habitos = Habitos(os.path.join(pasta, "habitos.json"))
+                self.diario = Diario(os.path.join(pasta, "diario") if m.get("diario") else ""); self.habitos = Habitos(os.path.join(pasta, "habitos.json")); self.jogos_em = os.path.join(pasta, "jogos.json")
             if m.get("aprender"):
                 threading.Thread(target=self._aprender, daemon=True).start()
             elif velho.get("aprender"):                        # ela desligou: some o que veio do uso
@@ -113,7 +117,7 @@ class Motor:
         elif t == "parar-baixa":
             self.boca._parar = True
         elif t == "apagar-diario":                             # ela apagou nos ajustes: o que está na memória também vai
-            self.diario.aberto = None; self.habitos.apagar(); self.saber.d["ideias"] = []; self.saber.gravar(); self.canal.enviar("aprendido")
+            self.diario.aberto = None; self.habitos.apagar(); self._apagar_jogos(); self.saber.d["ideias"] = []; self.saber.gravar(); self.canal.enviar("aprendido")
         elif t == "posso":                                     # chegou a hora de uma rotina: ela ainda existe, e a pessoa não está apresentando nem num jogo?
             n = str(m.get("nome") or ""); existe = " ".join(re.findall(r"[a-z0-9]+", travas.liso(n))) in self.rotinas
             self.canal.enviar("sem-rotina", nome=n) if not existe else self.canal.enviar("posso", nome=n, sim=not convivio.tela_cheia())
@@ -646,6 +650,71 @@ class Motor:
         s = (self.cfg.get("chaves") or {}).get("rasante")
         return penas.Conta(lambda: s, self.cfg.get("servidor") or penas.SERVIDOR) if s else None
 
+    def _apagar_jogos(self):
+        """As estratégias guardam o nome dos sites em que ela joga: saem junto com o resto."""
+        self.jogador.esquecer() if self.jogador else self.jogos_em and Path(self.jogos_em).unlink(missing_ok=True)
+
+    jogador, jogos_em = None, ""                             # `jogos_em`: onde ficam as estratégias aprendidas, só neste computador
+
+    def _jogar(self, a):
+        """«Joga esse jogo para mim»: a IA estuda, escreve a estratégia, e este computador joga em milésimos (`partida.py`)."""
+        from . import olho_windows, partida
+        t, v = self.tela, self.voo; x, y = t._ponto(a["x"], a["y"]); area = [x, y, round(a["l"] / t.k), round(a["a"] / t.k)]; area[2], area[3] = min(area[2], t.area[2] - x), min(area[3], t.area[3] - y)
+        if min(area[2:]) < 120:
+            return "essa área é pequena demais para ser o campo do jogo: mande X Y LARGURA ALTURA do campo inteiro", False
+        if self.jogador is None:
+            self.jogador = partida.Jogador(lambda sistema: provedores.escritor(self.cfg, self._fila()[0], sistema, self.uso.contar, self._limite), olho_windows.Olho, None, guardar=self.jogos_em)
+
+        def checar():
+            """Mandou parar, pegou o mouse, abriu a nossa caixa, ou o Rasante foi fechado (no painel, ou porque a camada caiu)?"""
+            if v.parar():
+                raise voo_.Encerrado("fechado")
+            if self.digitando:
+                raise voo_.Pausa("abriu a caixa para digitar")
+            t._checar()
+        j = self.jogador; j.Maos = lambda ar, ex, ey: olho_windows.Maos(ar, ex, ey, t.ponteiro, olho_windows.da_frente, t.tocamos); j.avisar, j.checar, j.janela, j.frente = lambda s: self.canal.enviar("tarefa", texto=s), checar, t.janela, olho_windows.u32.GetForegroundWindow; j.lugar = lambda: getattr(t, "site_da_frente", lambda: "")() or t.janela().split(" - ")[-1]; j.largar = lambda: valendo() or bool(v._ouvir() or v.novas)
+
+        def valendo():
+            """A página virou cassino com a partida andando? O título e o site se olham umas quatro vezes por segundo; o texto, a cada partida."""
+            if travas.a_dinheiro(t.janela()):
+                raise _NaoJogo(voo_.A_DINHEIRO)
+
+        def aperta(nome, x, y):
+            """O mesmo cuidado de qualquer clique: o nome do botão quem diz é a IA, que leu a página. «Comprar vidas», «Enviar» e «Jogar com dinheiro real» não são começar uma partida."""
+            r = getattr(t, "rotulo", lambda x, y: {"texto": ""})(x, y); ali = "" if r.get("conteudo") or len(r["texto"]) > 60 else r["texto"]
+            if ruim := next((n for n in (nome, ali) if n and (travas.tipo(n) or travas.conferir_clique(n, "") or travas.a_dinheiro(n))), ""):
+                raise _NaoJogo(f"não comecei: «{travas.nome(ruim)}» não é um botão de começar partida. Olhe a tela e diga o botão certo, ou conte a ela o que falta")
+            t.clicar(x, y); return True
+
+        def comecar(q):
+            """Aperta o que começa a partida, com a estratégia já pronta. Falso = não achou."""
+            f = travas.liso(q)
+            if r := a.get("dinheiro", lambda: "")():
+                raise _NaoJogo(r if isinstance(r, str) else voo_.A_DINHEIRO)
+            if f == "ja":
+                return True
+            if "tecla" in f or f in ("space", "espaco", "enter", "barra de espaco"):
+                n = next((v for k, v in (("espaco", "space"), ("space", "space"), ("enter", "enter"), ("cima", "up"), ("up", "up")) if k in f), f.split()[-1]); m = j.Maos(area, 1, 1); checar()
+                if travas.conferir_tecla(n, t.janela(), getattr(t, "botao_em_foco", lambda: "")() or "", ""):      # Enter com o «Comprar» em foco é comprar
+                    raise _NaoJogo("não comecei: com o que está em foco nesta página, essa tecla faria outra coisa. Olhe a tela e clique antes no campo do jogo")
+                m.fazer(("tecla", n), 0.0); return n in olho_windows.VK
+            if f.startswith("cliq"):
+                return aperta("", round(a["x"] + a["l"] / 2), round(a["y"] + a["a"] / 2))
+            t.reler(0.0); alvo = t.visivel(q)
+            if not alvo:
+                return False
+            x, y = round(alvo[1] + alvo[3] / 2), round(alvo[2] + alvo[4] / 2)
+            if not (a["x"] - .35 * a["l"] <= x <= a["x"] + 1.35 * a["l"] and a["y"] - .35 * a["a"] <= y <= a["y"] + 1.35 * a["a"]):      # o «Jogar» do menu, ou de outro jogo da página
+                return False
+            return aperta(alvo[0], x, y)
+        j.comecar = comecar
+        try:
+            return j.jogar(area, a.get("texto", ""), a.get("inicio", "ja"), a.get("turno", False))
+        except _NaoJogo as e:
+            return str(e), False
+        except RuntimeError as e:
+            return f"não consegui montar a estratégia: {e}", False
+
     def _criar(self, tipo, texto, formato="16:9"):
         """Quem faz é o servidor (a chave da OpenRouter é nossa); aqui se pede, se mostra na tela e se guarda em Imagens\\Rasante. O vídeo leva minutos: corre por trás, e o voo segue livre."""
         e, conta = self.canal.enviar, self._conta()
@@ -1163,8 +1232,8 @@ class Motor:
         quem = [(i, provedores.modelo_de(self.cfg, p), provedores.esforco_de(self.cfg, p), provedores.rapido_de(self.cfg, p), p.get("url"), provedores.chave_de(self.cfg, p)) for i in self._fila() if (p := provedores.um(self.cfg, i))]; return json.dumps([quem, self._recados()])
 
     def _ia(self):
-        from .cerebro import SISTEMA
-        SISTEMA = self.instrucoes or SISTEMA + (NO_MAC if sys.platform == "darwin" else NO_LINUX if sys.platform.startswith("linux") else "")
+        from .cerebro import SISTEMA, sem_jogo
+        SISTEMA = self.instrucoes or (SISTEMA if sys.platform == "win32" else sem_jogo(SISTEMA)) + (NO_MAC if sys.platform == "darwin" else NO_LINUX if sys.platform.startswith("linux") else "")
         fila, recados, quer = self._fila(), self._recados(), self._chave_da_ia()      # mudou a escolha, o modelo, a chave ou um recado: abre de novo
         if self.cerebro and self.com_ia == quer and self.cerebro.vivo():
             return self.cerebro
@@ -1211,7 +1280,7 @@ class Motor:
                     self.so_de_fora = False; e("fechar", texto=""); return True
                 return self.sair.is_set() or not self.aberto.is_set() or self.tela.parou.is_set() or self.canal.caiu.is_set()
             v = self.voo = Voo(self.tela, self._ia(), self._falas, self._avisar, parar=acabou, cancelar=self.cancelar, reflexo=lambda f, nav: reflexos.ler(f, self.programas, nav, self.tela.visivel), abrir=self._abrir, falando=lambda: bool(self.ouvido and self.ouvido.aberta()), respiro=lambda: self.ouvido and self.ouvido.respiro(), clique_em=reflexos.clique_em, site=self._site, habitos=self.habitos, quer_ler=reflexos.quer_ler, quer_achar=reflexos.quer_achar)
-            v.dizendo = lambda: getattr(self.ouvido, "dizendo", str)(); v.calou = lambda: self.ouvido.calou if self.ouvido and self.ouvido.calou else time.perf_counter(); v.criar = self._criar; v.ocupada = lambda: self.digitando; v.contas = self._contas; v.senha = self._senha if getattr(self.tela, "sabe_o_foco", True) else None; v.sem_rodeio, v.livre = True, bool(self.cfg.get("autonomia")); v.notas = lambda janela, site: aprender.notas_daqui(self.cfg.get("notas"), janela, site)
+            v.dizendo = lambda: getattr(self.ouvido, "dizendo", str)(); v.calou = lambda: self.ouvido.calou if self.ouvido and self.ouvido.calou else time.perf_counter(); v.criar = self._criar; v.jogar = self._jogar if sys.platform == "win32" else None; v.ocupada = lambda: self.digitando; v.contas = self._contas; v.senha = self._senha if getattr(self.tela, "sabe_o_foco", True) else None; v.sem_rodeio, v.livre = True, bool(self.cfg.get("autonomia")); v.notas = lambda janela, site: aprender.notas_daqui(self.cfg.get("notas"), janela, site)
             v.voar(lambda: False)
             if self.tela.parou.is_set():
                 e("fechar")
@@ -1226,7 +1295,7 @@ class Motor:
                     p.vai("não fez", "o Rasante foi fechado antes de terminar")
                 self.mandado and self._fim_mcp(); self.so_de_fora = False
             self.vez == minha and self.aberto.clear()          # abriram de novo enquanto esta fechava: a próxima volta atende
-            self.diario.fechar(); self.tela.fechar(); self.tela = self.voo = None; self.dono and self.dono.gravar()
+            self.diario.fechar(); self.tela.fechar(); self.tela = self.voo = None; self.dono and self.dono.gravar(); self.jogador and self.jogador.fechar()      # o que se aprendeu de cada jogo fica; a sessão de quem escreve, não
             if self.ouvido:
                 self.ouvido.fechar(); self.ouvido = None
 

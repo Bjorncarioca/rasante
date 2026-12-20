@@ -424,5 +424,50 @@ class FraseComprida(unittest.TestCase):
         for t, r in (("Rasante, manda para a Ana", True), ("cadastra um cliente", True), ("abre o WhatsApp, procura a Ana e manda uma mensagem dizendo", True), ("por favor abre o Gmail", False), ("abre o Gmail e aí o cara chegou lá em casa", False), ("o João chegou em casa", False), ("", False), ("bom dia", False)): self.assertEqual(oracoes.e_ordem(t), r, t)
 
 
+ABAS = [(n, 10 * i, 5, 9, 9) for i, n in enumerate(("Caixa de entrada (35) - eu@gmail.com - Gmail", "Caixa de entrada (9) - dw@gmail.com - Gmail", "Models – Hugging Face", "Hacking with AI - PentAGI - YouTube", "Mini PC para IA GMKtec EVO-X2", "Home — Refuseless", "Operação MMA", "Operação MMF"))]
+
+
+class Navegador(unittest.TestCase):
+    """20/12/2026, no Opera do Castro: trocar de aba levava 1 a 1,8 s porque passava pela IA; e «muda para ontem e me fala…» perguntava com a página ainda carregando."""
+    def test_a_aba_pelo_que_ela_diz(self):
+        for dito, nome in (("refuseless", "Home — Refuseless"), ("refuse less", "Home — Refuseless"), ("hugging face", "Models – Hugging Face"), ("youtube", "Hacking with AI - PentAGI - YouTube"), ("mini pc", "Mini PC para IA GMKtec EVO-X2"), ("operacao mma", "Operação MMA"), ("gmail", None), ("operacao", None), ("banco", None), ("a", None)): a = reflexos.escolher_aba(dito, ABAS); self.assertEqual(a and a[0], nome, dito)
+
+    def test_a_frase(self):
+        v = lambda d: reflexos.escolher_aba(d[4:], ABAS) if d.startswith("aba ") else None
+        for f, nome in (("vai na aba do Refuseless", "Home — Refuseless"), ("troca para a aba da Hugging Face", "Models – Hugging Face"), ("muda pra aba da operação MMA, por favor", "Operação MMA"), ("abre a aba do Mini PC", "Mini PC para IA GMKtec EVO-X2")): a, resto = reflexos.ler(f, Programas(), True, v); self.assertEqual((a and a[0].get("clicar", ("",))[0], resto), (nome, ""), f)
+        for f in ("vai na aba do Gmail", "fecha a aba do YouTube", "vai na aba do banco"): a, _ = reflexos.ler(f, Programas(), True, v); self.assertFalse(a and "clicar" in a[0], f)
+
+    def test_o_pedaco_de_duas_palavras_nao_e_a_aba(self):
+        self.assertIsNone(reflexos.escolher_aba("teste", [("Latest EWS - Painel", 0, 0, 9, 9)]))
+
+    def test_a_pagina_muda_com_a_resposta_ainda_chegando(self):
+        """O primeiro clique da resposta troca a página, e o resto dela ainda vem vindo: largar ali perdia o pedido, calado (quinta revisão, 20/12/2026)."""
+        t = Site(PAGINAS, .02); t.outra_tela = lambda: lambda: bool(t.feito); dito = []
+        class Devagar(Ia):
+            def decidir(s, foto, texto, largar=None, **k):
+                s.ouviu.append(texto); foto(); time.sleep(.3)
+                def linhas():
+                    yield {"acao": "clicar", "alvo": "Pedidos", "x": 50, "y": 40}
+                    fim = time.perf_counter() + .3
+                    while time.perf_counter() < fim:
+                        if largar(): raise voo_.Cancelado
+                        time.sleep(.004)
+                    yield {"acao": "entrar", "alvo": "Abrir pedido de Bia"}; yield {"acao": "pronto", "diz": "Abri o da Bia."}
+                return linhas()
+        ia = Devagar(); f = [[("mostra como está o da Bia", True)]]; v = Voo(t, ia, lambda: f.pop(0) if f else [], lambda q, d: dito.append((q, d))); v.t_acao = time.perf_counter(); v.voar(lambda: not f); self.assertEqual((t.feito, len(ia.ouviu)), (["Pedidos", "Abrir pedido de Bia"], 1)); self.assertIn(("diz", "Abri o da Bia."), dito)
+
+    def test_a_pagina_carregou_enquanto_a_ia_pensava(self):
+        for carrega, perguntas in ((True, 2), (False, 1)):
+            t = Site(PAGINAS); ia = Ia([{"acao": "pronto", "diz": "259"}]); era = ia.decidir; n = [0]; dito = []
+            t.outra_tela = lambda: lambda: carrega and n[0] < 99
+            def decidir(foto, texto, **k):
+                n[0] += 1; fim = time.perf_counter() + .6
+                while time.perf_counter() < fim:
+                    if k["largar"](): raise voo_.Cancelado
+                    time.sleep(.004)
+                return era(foto, texto, **k)
+            ia.decidir = decidir; f = [[("me fala o faturamento", True)]]; v = Voo(t, ia, lambda: f.pop(0) if f else [], lambda q, d: dito.append((q, d))); v.t_acao = time.perf_counter(); v.voar(lambda: not f); self.assertEqual(n[0], perguntas); self.assertIn(("diz", "259"), dito, "o pedido não se perde"); self.assertIn("me fala o faturamento", ia.ouviu[-1])
+
+
 if __name__ == "__main__":
     unittest.main()

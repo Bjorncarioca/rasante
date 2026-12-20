@@ -111,6 +111,18 @@ ROTA = re.compile(PEDE + r"(?:(?:me )?(?:mostra|faz|traca|ve|abre)?(?: a| uma)? 
 
 
 CLICAR = re.compile(PEDE + r"(clica|clique|clicar|clicou|aperta|aperte|apertar|toca|toque|seleciona|selecione|marca|marque|abre|abra|abrir|entra|entre|vai|fecha|feche)(?: (?:em cima (?:de|do|da)|em|no|na|nos|nas|o|a|os|as|para o|para a|pro|pra|botao|link|aba|menu|campo|icone|opcao|item|de|do|da))* (.+?)(?: (?:por favor|ai|agora|para mim|pra mim))?")
+ABA = re.compile(PEDE + r"(?:vai|va|ir|volta|volte|voltar|muda|mude|mudar|troca|troque|trocar|passa|passe|passar|abre|abra|abrir|entra|entre|entrar|mostra|mostre|clica|clique|me leva)(?: (?:la|de|agora|para|pra|na|no|em|a|essa|nessa))* aba(?: (?:do|da|de|dos|das|que esta|que ta|com|o|a|no|na))* (.+?)(?: (?:por favor|ai|agora|para mim|pra mim))*")
+
+
+def escolher_aba(dito, abas):
+    """«a aba do Refuseless» é a «Home — Refuseless», e «Hugging Face» é a «Models – Hugging Face»: basta que o que ela disse esteja no título, e numa aba só. `abas` = [(nome, …)]."""
+    d = [w for w in re.findall(r"[a-z0-9]+", liso(dito)) if w not in VAZIAS]; junto = "".join(d)
+    if len(junto) < 2:
+        return None
+    c = [a for a in abas if (p := re.findall(r"[a-z0-9]+", liso(a[0]))) and (all(any(x == w or len(w) > 3 and x.startswith(w) for x in p) for w in d) or len(junto) > 4 and any("".join(p[i:]).startswith(junto) for i in range(len(p))))]
+    return c[0] if len(c) == 1 else None
+
+
 TECLA = re.compile(PEDE + r"(?:aperta|aperte|apertar|pressiona|tecla|da|de)(?: (?:o|a|um|uma|tecla))* (enter|tab|esc|escape|espaco)")
 DIGITAR = re.compile(PEDE + r"(?:digita|digite|digitar) (.+)")
 
@@ -286,6 +298,8 @@ def um(parte, programas, contexto="", navegador=False, visivel=lambda dito: None
         if q and onde in BUSCAS and not (mostra and not (m.group(2) or m.group(4) or contexto == "maps")):
             return {"abrir": BUSCAS[onde] + quote_plus(q), "nome": f"{q} no {onde.title()}"}, onde
         return ({"clicar": a, "nome": a[0]}, "") if mostra and (a := _pelo_verbo(sem, visivel)) else None
+    if (m := ABA.fullmatch(f)) and (a := visivel("aba " + m.group(1))):      # trocar de aba não precisa de IA: o nome está no alto da janela
+        return {"clicar": a, "nome": a[0]}, ""
     if m := ABRIR.fullmatch(f):
         alvo = PARA_FRENTE.sub("", EM_NOVA.sub("", JA_ABERTO.sub("", re.sub(r" (?:por favor|para mim|pra mim|agora|ai|de novo)$", "", m.group(1)).strip())).strip())
         if alvo in ("navegador", "internet", "browser"):

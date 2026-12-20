@@ -59,6 +59,16 @@ class Maos(Base):
         finally:
             tw.ImageGrab.grab = pega
 
+    def test_a_mao_dela_no_touchpad_durante_o_jogo(self):
+        """Com um salto a cada 17 ms, o vigia nunca via três leituras fora do caminho, e o touchpad nem sempre diz de que aparelho veio (revisão de 20/12/2026)."""
+        import random
+        for puxa in (0, 9):
+            t, u = self.tela(); r = random.Random(4); t.pessoa.quando = None
+            for i in range(40):
+                t.ponteiro(r.randint(100, 1100), r.randint(100, 600)); u.pos = [u.pos[0] + puxa, u.pos[1]]; time.sleep(.004)
+                if t.pessoa.quando is not None: break
+            self.assertEqual(t.pessoa.quando is not None, bool(puxa), "os saltos do jogo não são a mão dela" if not puxa else "ela está puxando, e ele continuava jogando")
+
     def test_um_piloto_por_vez(self):
         t, u = self.tela(); t._clicando = True; t._mover(900, 600, palpite=True); self.assertEqual(u.pos, [500, 500]); t._clicando = False      # palpite não derruba clique
         th = threading.Thread(target=lambda: t._mover(1200, 700)); t.velocidade = .4; th.start(); time.sleep(.05); t.velocidade = 3; t._mover(50, 60); th.join(2); self.assertEqual(u.pos, [50, 60])
@@ -283,6 +293,11 @@ class Numeros(Base):
         c, ia, n = clica("Abrir pedido de Ana", "Abrir pedido de Caio", rotulo="Abrir pedido de Caio"); self.assertEqual(c, []); self.assertIn("é «Abrir pedido de Caio», e você disse «Abrir pedido de Ana»", ia.ouviu[1])
         c, ia, _ = clica("Abrir pedido de Ana", "Abrir pedido de Caio", {"acao": "clicar", "n": n["Excluir tudo"][0], "alvo": "Abrir pedido de Ana"}, rotulo="Excluir tudo"); self.assertEqual(c, [], "a segunda dúvida é outra: também se conta"); self.assertIn("«Excluir tudo»", ia.ouviu[2])
         c, ia, n = clica("casa do cliente", "Clientes", {"acao": "clicar", "n": n["Clientes"][0], "alvo": "casa do cliente"}, rotulo="Clientes"); self.assertEqual(c, [(40, 10)], "repetiu os mesmos dois, sabendo: é assim que ela chama")
+
+    def test_o_tipo_nao_e_o_nome_a_nao_ser_que_seja(self):
+        L = [("Menu", 100, 100, 40, 20, "Button", "a"), ("Clientes", 0, 0, 40, 20, "TabItem", "b")]
+        for n, alvo, rotulo, onde in ((1, "Menu", "Menu", (120, 110)), (1, "aba", "Clientes", (20, 10))):      # o #1 é «Clientes»
+            t, u = self.tela(rotulo, L); t.sem_mouse = False; ia = Ia({"acao": "clicar", "n": n, "alvo": alvo}, self.P); self.voar(t, ia, [["abre ali"]]); self.assertEqual(self.cliques(u), [onde], (alvo, ia.ouviu[1][:200]))
 
     def test_o_professor_mostra_o_botao_do_nome(self):
         t, u, n = self.por_nome(); v = Voo(t, Ia(), list); v.professor, mostrou = True, []; v.avisar = lambda q, d: mostrou.append(d); v._agir({"acao": "clicar", "n": n["Abrir pedido de Caio"][0], "alvo": "Abrir pedido de Bia"}); self.assertIn("Bia", str(mostrou)); self.assertNotIn("Caio", str(mostrou))

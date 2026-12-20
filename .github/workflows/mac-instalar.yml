@@ -24,4 +24,4 @@ jobs:
           PLAYWRIGHT="$RUNNER_TEMP/pw/node_modules/playwright-core" node provas/instalado_mac.cjs /Applications/Rasante.app/Contents/MacOS/Rasante fotos
       - uses: actions/upload-artifact@v5
         if: always()
-        with: { name: 'inst-${{ matrix.maquina }}', path: fotos, if-no-files-found: ignore }
+        with: { name: 'inst-${{ matrix.maquina }}', path: fotos, if-no-files-found: ignore, retention-days: 2 }

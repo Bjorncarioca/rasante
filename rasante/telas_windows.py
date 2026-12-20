@@ -8,7 +8,7 @@ from .cerebro import Foto
 from .lente import Lente
 from .memoria import Baixados
 from .pessoa import Pessoa
-from .reflexos import escolher
+from .reflexos import escolher, escolher_aba
 from .rota import desenho, resumo, rota
 from .telas import LARGURA_IA, aguardar, assentada, mudou, trocou
 from .travas import SENSIVEIS, e_busca, liso, nome
@@ -1065,7 +1065,8 @@ class TelaWindows:
         n = self.nomes()
         if not n:
             return None
-        m = self._monitor(); achado = escolher(dito, [x for x in n if m[0] <= x[1] + x[3] / 2 < m[2] and m[1] <= x[2] + x[4] / 2 < m[3]])
+        m = self._monitor(); n = [x for x in n if m[0] <= x[1] + x[3] / 2 < m[2] and m[1] <= x[2] + x[4] / 2 < m[3]]
+        achado = (lambda a: a and a[:5])(escolher_aba(dito[4:], [x for x in n if len(x) > 5 and x[5] == "TabItem"])) if str(dito).startswith("aba ") else None; achado = achado or escolher(dito, n)
         if not adotar:                                         # o ouvido só quer saber se a frase faz sentido: o monitor da vez é assunto de quem age
             return achado
         self._adotar(m)
@@ -1241,6 +1242,18 @@ class TelaWindows:
     def trocou(self, espera=.3):
         return trocou(self.quadro, self.antes, espera)
 
+    def outra_tela(self):
+        """Uma função para chamar enquanto a IA pensa: a página que ela está olhando já é outra, e parou de mudar? (Acabou de carregar.) Olha umas oito vezes por segundo."""
+        base, ant, vez = self.antes, None, 0.0
+
+        def viu():
+            nonlocal ant, vez
+            if time.perf_counter() - vez < .12:
+                return False
+            vez = time.perf_counter(); m = self.quadro()[1]; antes, ant = ant, m
+            return antes is not None and mudou(base, m, .6, fino=True) and not mudou(antes, m, .35, fino=True)
+        return viu
+
     def fez_efeito(self, espera=1.2):
         """A tela mudou desde a última foto que a IA viu?"""
         t0 = time.perf_counter()
@@ -1319,6 +1332,24 @@ class TelaWindows:
             except (Pausa, Encerrado, Cancelado):                  # quem clica percebe de novo
                 pass
         t = threading.Thread(target=ir, daemon=True); self._voo = t, (x, y); t.start()
+
+    def ponteiro(self, x, y):
+        """O ponteiro vai num salto, em pontos da tela: é a mão ligeira jogando (`partida.py`). O vigia fica sabendo que fomos nós, e a ave acompanha umas dez vezes por segundo."""
+        self._mao(); agora = time.perf_counter()
+        with self._leme:
+            if self._onde and agora - self._passou < .5:       # com um salto a cada 17 ms, o vigia (três leituras seguidas) nunca via a mão dela num touchpad: aqui se vê o que ela puxou entre um salto e outro
+                px, py = self._pos(); d = min(abs(px - a) + abs(py - b) for a, b in (*self._passei[-3:], self._onde)); self._puxou = [(q, v) for q, v in self._puxou if agora - q < .5] + ([(agora, d)] if d > 3 else [])
+                if len(self._puxou) > 3 and sum(v for _, v in self._puxou) > 40:
+                    self._puxou, self._onde = [], None; self.pessoa.quando, self.pessoa.motivo, self.pessoa.como = agora, "pegou o mouse", f"puxou o ponteiro para {px},{py} durante o jogo"; return
+            u32.SetCursorPos(x, y); self._passei = (*self._passei[-9:], (x, y)); self._onde, self._passou = (x, y), agora
+        if agora - self._mostrei > .1:
+            self._mostrei = agora; self.mostrar("pousar", x=x, y=y)
+
+    _mostrei, _puxou = 0.0, ()                                # quando a ave foi mostrada; o que o ponteiro andou sem ser por nós
+
+    def tocamos(self):
+        """Um toque do jogo: onde o aviso direto do mouse não liga, é pelo relógio que se sabe que não foi ela."""
+        self._mao(); _nosso_tique[0] = ctypes.windll.kernel32.GetTickCount()
 
     def clicar(self, x, y, vezes=1):
         self._mao(); self._acionado = None

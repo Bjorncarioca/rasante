@@ -242,6 +242,29 @@ def outro_alvo(alvo, rotulo):
     return bool(a and r and len(str(rotulo)) <= 40 and not a & r)
 
 
+# ── jogo ──
+# cassino e aposta: com dinheiro de verdade ele não joga, nem que ela peça. No nome do site e da janela basta uma palavra; no texto da página, duas coisas diferentes (um placar com «saldo de gols» não é cassino)
+CASSINO = re.compile(r"\b(?:cassinos?|casinos?|apostas?|apostar|aposte|bet\d*|bet(?:ano|fair|nacional|way|sson|mgm|fast)|(?!alpha|tibet|sorbet)\w{2,}bet|blaze|stake|sportsbook|caca ?niquel|slots?|tigrinho|fortune (?:tiger|ox|rabbit|mouse|dragon)|aviator|jogo do bicho|loteria)\b")
+A_DINHEIRO = (re.compile(r"\b(?:apost(?:a|as|ar|e)|bets?|odds|place bet)\b"), re.compile(r"\b(?:saldo|balance|carteira|r\$ ?\d)"), re.compile(r"\b(?:deposit(?:ar|e|o)|deposit|sacar|saque|withdraw|cash ?out)\b"), re.compile(r"\b(?:cassino|casino|jackpot|giros? gratis|free spins?|rodadas? gratis)\b"))
+
+
+def a_dinheiro(lugar, pagina=""):
+    """É cassino, aposta, ou jogo que vale dinheiro de verdade?"""
+    return bool(CASSINO.search(liso(lugar)) or sum(bool(r.search(liso(pagina))) for r in A_DINHEIRO) >= 2)
+
+
+JOGA = re.compile(r"\b(?:jog(?:a|ue|ar|ando|asse)|venc(?:e|a|er)|ganh(?:a|e|ar)|derrot(?:a|e|ar)|bat(?:e|er) (?:o|a|ele|ela)|partida|play|beat|outra vez|de novo|tenta|revanche)\b")
+PARA_ELA = re.compile(r"\b(?:(?:para|pra) (?:eu|mim|a gente)|eu (?:quero|vou|queria|posso|possa)|quero|queria|vou|vamos|deixa eu|como (?:se|eu|que)|me ensina a|quem|qual) (?:\w+ )?jog(?:ar|a|o)\b")
+
+
+def pediu_para_jogar(fala):
+    """Ela mandou ELE jogar? «Abre o jogo da velha», «quero jogar damas» e «como se joga?» não são isso."""
+    f = re.sub(r"\b(?:clica|clique|clicar|aperta|aperte|apertar|toca|toque)(?: (?:em|no|na|o|a|botao|de))* (?:jogar|play|iniciar|comecar)\b", " ", liso(fala)); return bool(JOGA.search(PARA_ELA.sub(" ", f)))      # «clica em jogar» é só o clique
+
+
+JOGO = re.compile(r"\b(?:jog(?:a|ue|ar|o|os|ando)|partidas?|games?)\b")
+
+
 # ── modo rascunho ──
 EM_RASCUNHO = re.compile(r"\b(?:(?:em|no|como|so o|so um|faz um|deixa (?:no|em)) (?:modo )?rascunho|(?:me mostr(?:a|e)|quero ver|deixa eu (?:ver|ler)|me deixa (?:ver|ler)) (?:\w+ ){0,3}antes|antes de (?:mandar|enviar|responder) (?:me mostr|eu quero ver|deixa eu)\w*|nao (?:manda|envia) (?:nada )?sem (?:me mostrar|eu (?:ver|ler)))\b")
 MANDA_JA = re.compile(r"(?:(?:seta|botao|icone|button) )?(?:enviar|envie|send|mandar)(?: (?:agora|mensagem|message|e-?mail|resposta|reply))?")

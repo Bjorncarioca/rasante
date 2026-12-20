@@ -60,6 +60,7 @@ MOVE = {"pagedown", "pageup", "down", "up", "volumeup", "volumedown"}
 # modo professor (18/12/2026): a IA só aponta; o que mexe no computador vira mostrar, e o que mexe só no próprio Rasante continua valendo
 PROFESSOR = ("Modo professor: ela quer aprender a fazer sozinha. Você NÃO faz nada no computador: cada ação que você mandar (clicar, duplo, digitar, tecla, rolar, entrar) vira só um apontar: a ave vai até lá, circula e escreve o que ela deve fazer, e quem faz é ela. "
              "Mostre UM passo por vez, o próximo que ela precisa dar, e termine com «pronto» e a instrução em uma frase («Clique em Rotas, no alto à esquerda»). «abrir» não vale: mostre por onde ela abre (o menu Iniciar, a barra de endereço). Quando ela pedir o próximo («e agora?»), olhe a tela e mostre o seguinte.\n")
+TIPOS = set("aba botao link campo item menu opcao caixa icone linha lista".split())      # como a lista chama cada papel (`telas_windows.PAPEIS`)
 AGE = {"clicar", "duplo", "digitar", "tecla", "rolar", "arrastar", "entrar", "abrir", "fechar_meus", "fechar_janela", "minimizar", "pausar", "tocar"}
 SO_SEU = {"privado_liga", "privado_desliga", "professor_liga", "professor_desliga", "voz_liga", "voz_desliga", "painel", "painel_penas", "painel_ajustes", "painel_voz", "painel_senhas", "diario", "limpar", "print"}
 
@@ -72,6 +73,10 @@ def junta(passos):
 
 GUARDA = re.compile(r"\b(?:(?:salv|grav|envi|guard|finaliz|confirm|aplic|atualiz|cancel|fech|limp|descart|encerr)(?:a|ar|e)|conclu(?:ir|i|a)|(?:emit|ger)(?:ir|ar)|sair|sign out|log ?out|save|submit|done|update|cancel|close|clear|discard)\b|^\W*(?:cadastr|adicion|inclu|registr|cri|lanc)(?:ar|ir)(?:-se)?\W*$|^\W*(?:ok|pronto|add|create)\W*$")      # o botão que fecha, limpa ou larga o formulário: com ela ainda ditando, nunca, nem com um desenho antes do nome. «Cadastrar cliente» abre um…
 FECHA = re.compile(r"^\W*(?:cadastr|adicion|inclu|registr|cri|lanc)(?:ar|ir)\b")      # …ou, com o formulário já aberto, é o botão de gravar
+
+
+NAO_LI = "não joguei: não consegui ler esta página para saber se vale dinheiro de verdade. Diga isso a ela em uma frase"
+A_DINHEIRO = "não jogo: isto parece cassino, aposta ou jogo a dinheiro. Não clique em nada ali; diga a ela, em uma frase, que nisso você não joga"
 
 
 class Voo:
@@ -137,7 +142,7 @@ class Voo:
     def _esquecer(self, fim="não terminei"):
         """O pedido acabou (feito, largado ou perdido): nada dele vale para o próximo, nem o que ela tinha topado. Só a memória dele fica."""
         self.memoria.fechar(self.pedido, fim); self.rodeou = self.meio = False; self.livres, self.mexidas, self.rastro, self.girou, self.cobrou = set(), 0, [], False, False; self.mudo = self.deu_errado = False
-        self.pedido, self.confirmar, self.acordo, self.aberta, self.feito, self.ativo, self.antes, self.de_outro = "", None, "", "", "", False, "", False; self.preparando, self.preparado, self._calada = "", [], None; self.rascunhado = self.missao = self.tabela = None; self.duvidou = self.escreveu = False; getattr(self.tela, "esquecer_numeros", lambda: None)(); self._pagina, self._mandei, self.teimou, self._lista_mandada = ("", ""), None, False, None
+        self.pedido, self.confirmar, self.acordo, self.aberta, self.feito, self.ativo, self.antes, self.de_outro = "", None, "", "", "", False, "", False; self.preparando, self.preparado, self._calada, self.partidas, self._so_comecou = "", [], None, 0, False; self.rascunhado = self.missao = self.tabela = None; self.duvidou = self.escreveu = False; getattr(self.tela, "esquecer_numeros", lambda: None)(); self._pagina, self._mandei, self.teimou, self._lista_mandada = ("", ""), None, False, None
 
     def _cumprido(self, diz=""):
         """Feito. O que ela emendou enquanto ele trabalhava é um pedido novo, e o anterior não autoriza mais nada."""
@@ -169,6 +174,7 @@ class Voo:
         return acoes, resto
 
     NAO_VEIO, _calada = 4, None                               # segundos de silêncio até desistir da frase que ela estava ditando; desde quando ela se calou
+    releu = False                                             # já refez esta pergunta porque a página carregou debaixo dela: uma vez por ação, senão um anúncio que roda não deixa ninguém responder
     preparando, preparado = "", []                            # o começo da frase que ela ainda está ditando, para a qual só se deixa a tela pronta; o que já se abriu para isso
     adiantada = False                                         # a última fala foi uma ordem inteira entregue com ela ainda falando (`oracoes.py`)
     ja = ""                                                   # o que já se fez desta mesma frase por atalho: sem isto, a IA recebia só «manda para ela», sem saber quem é ela
@@ -346,6 +352,8 @@ class Voo:
         («clicar #19», Configurações, para «cadastra um cliente»), e uma vez apertou o «Fechar» da janela."""
         if a["acao"] not in ("clicar", "duplo") or self.LARGA.fullmatch(travas.liso(a.get("alvo")).strip()) and not re.search(r"\b(?:fech|sai|encerr|minimiz|clos)", travas.liso(self._dito())):      # o X da janela, sem ela falar em fechar: só a cuidadosa
             return False
+        if self.jogar and self.COMECA.fullmatch(" ".join(re.findall(r"[a-z]+", travas.liso(a.get("alvo"))))) and self._e_de_jogo():      # começar a partida é com a cuidadosa, que manda «jogar»
+            return False
         if a.get("n") is not None:                                       # e só se o nome aponta para um item só: com dez «Abrir», o número errado também se chama «Abrir», e quem decide é a cuidadosa
             iguais, meio = self._com_nome(a.get("alvo"), a["n"]); v = (iguais or meio) == [a["n"]] and getattr(self.tela, "conferir_numero", lambda n: None)(a["n"])
             v and self._adiantar("#", a["n"])
@@ -377,6 +385,8 @@ class Voo:
     def _pelo_numero(self, a):
         """(a ação com o número certo, o item relido, a dúvida). O nome é de um item e o número é de outro? Só há um com esse nome: é ele. Há vários, ou nenhum: ela olha de novo. O número errado nunca se aperta calado."""
         ver = getattr(self.tela, "conferir_numero", lambda n: None); v = ver(a["n"]); dito = a.get("alvo")
+        if dito and travas.liso(dito).strip() in TIPOS and not self._com_nome(dito)[0]:      # «clicar aba #19»: é o tipo, e não o nome. Se há um botão que se chama «Menu», é o nome
+            dito = ""; a = {**a, "alvo": ""}
         if v and dito and self._duvidei != (a["n"], dito):
             iguais, _ = self._com_nome(dito); bate = travas.liso(dito).strip() in (travas.liso(v[0]).strip(), travas.liso(travas.nome(v[0])).strip()) or a["n"] in iguais or not iguais and travas.mesmo_item(dito, v[0])
             if not bate and len(iguais) != 1:
@@ -655,6 +665,28 @@ class Voo:
             self.avisar("painel", q.partition("_")[2] or "inicio"); return "abri o meu painel", True
         if q == "criar":                                                 # imagem ou vídeo feito por IA, pago em Penas: só quem tem conta
             return self.criar(a["tipo"], a["texto"], a.get("formato", "16:9"), **({"usando": a["usando"]} if a.get("usando") else {})) if self.criar else ("aqui ainda não dá para criar imagem", False)
+        if q == "jogar":
+            if not self.jogar:
+                return "aqui ainda não sei jogar em tempo real: diga isso a ela em uma frase", False
+            if self.professor:
+                return "no modo professor eu não jogo: diga isso a ela em uma frase", False
+            if not travas.pediu_para_jogar(dito):                        # jogar toma o mouse e o teclado por minutos
+                return "ela não pediu para você jogar: faça só o que ela pediu", False
+            if travas.a_dinheiro(" ".join((self._janela(), getattr(self.tela, "site_da_frente", lambda: "")() or "", a.get("texto", ""), dito))):
+                return A_DINHEIRO, False
+            pagina = []; l = threading.Thread(target=lambda: pagina.append(getattr(self.tela, "texto", lambda: "")() or ""), daemon=True); l.start()      # ler a página leva uns 3 s: corre enquanto a estratégia é escrita, e a resposta sai antes de qualquer partida começar
+
+            def dinheiro():
+                fim = time.perf_counter() + 8
+                while l.is_alive() and time.perf_counter() < fim:
+                    l.join(.05)
+                    if self.cancelar.is_set() or self.parar():      # «para» vale também enquanto se lê a página
+                        raise Cancelado
+                return NAO_LI if not pagina else A_DINHEIRO if travas.a_dinheiro("", pagina[0]) else ""      # não deu para ler: na dúvida, não joga
+            a = {**a, "dinheiro": dinheiro}
+            if self.partidas >= self.MAX_PARTIDAS:
+                return f"já joguei {self.partidas} partidas neste pedido, e cada uma gasta a cota dela: pare aqui, conte como foi em uma frase e pergunte se ela quer mais", False
+            self.partidas += 1; return self.jogar(a)
         if q in ("pausar", "tocar"):
             if getattr(self.tela, "midia", lambda q: False)(q):
                 return "pausei" if q == "pausar" else "soltei o que estava pausado", True
@@ -753,6 +785,8 @@ class Voo:
         return "esperei" if self.paradas < 3 else "esperei, e a tela continua igual há um bom tempo: não é carregamento. Faça outra coisa, pergunte, ou diga «pronto»"
 
     # ── aprender caminhos ──
+    partidas, MAX_PARTIDAS = 0, 6                             # quantas já se jogaram neste pedido; o limite (o quatro em linha venceu na 5ª)
+    jogar = None                                              # `jogar(ação)`: joga uma partida inteira em tempo real (`partida.py`); devolve (o que contar à IA, deu certo?)
     criar = None                                              # `criar(tipo, texto, formato)` → (o que contar à IA, deu certo?): quem tem conta de Penas põe aqui
     t_clique = 0.0                                            # quando foi o último clique, para «clica de novo»
     trilha, trilha_de = None, None                            # os passos deste pedido até agora, e de que frase e lugar ele nasceu; None = não serve para aprender
@@ -995,7 +1029,7 @@ class Voo:
             self.ativo, self.feito = False, ""
         novas, self.novas = self.novas, []; emenda, julgar = bool(novas) and isinstance(novas[0][0], oracoes.Emenda), False
         if novas:
-            self._mirou = "", None
+            self._mirou, self.releu = ("", None), False
         if novas and not emenda:
             self.ja = ""
         if novas and self.comeco:
@@ -1087,8 +1121,19 @@ class Voo:
             t = time.perf_counter(); pronta = self._foto(); foto = lambda: pronta; desde = max(t, getattr(self.tela, "parada_desde", 1e18)) if hasattr(self.tela, "parada_desde") else time.perf_counter()
         preparando = self.preparando
         texto = self._prompt(self.feito, self.pedido, terminou() or self.adiantada, desde); self._tinha = getattr(self.tela, "nomes", list)(); self.avisar("pensando", None); t0 = time.perf_counter(); pedaco = self.pedido if self.adiantada else ""
+        outra, t_acao = [None, False, False], self.t_acao
+
+        def carregou():
+            """A página mudou debaixo da pergunta (acabou de carregar)? Larga esta e pergunta já com a nova: sem isto, a IA dizia «espere», ou lia o número velho, e lá se iam dois segundos e meio."""
+            if outra[2] or self.releu or t0 - t_acao > 6 or time.perf_counter() - t0 < .25 or time.perf_counter() - t0 > 4 or not hasattr(self.tela, "outra_tela"):
+                return False
+            outra[0] = outra[0] or self.tela.outra_tela(); outra[1] = outra[0](); return outra[1]
         try:
-            respostas = iter(self.cerebro.decidir(foto, texto, ao_ponto=self._adiantar if hasattr(self.tela, "adiantar") else None, conferir=self._confere, largar=lambda: self.cancelar.is_set() or self.parar() or bool(preparando) and self._acabou_de_ditar(), ao_texto=self._escrevendo)); a = next(respostas, {"acao": "ouvir"})
+            respostas = iter(self.cerebro.decidir(foto, texto, ao_ponto=self._adiantar if hasattr(self.tela, "adiantar") else None, conferir=self._confere, largar=lambda: self.cancelar.is_set() or self.parar() or bool(preparando) and self._acabou_de_ditar() or carregou(), ao_texto=self._escrevendo)); a = next(respostas, {"acao": "ouvir"}); outra[2] = True      # daqui em diante, quem muda a página é ele mesmo: largar a resposta no meio perdia o pedido, calado
+        except Cancelado:
+            if not outra[1]:
+                raise
+            self.releu = True; return True                                # o pedido, o que já se fez e a conversa são os mesmos: só a foto é outra
         except Trocou as e:
             self._viu = None; self.avisar("trocou", str(e)); return True
         except (RuntimeError, OSError) as e:
@@ -1143,14 +1188,45 @@ class Voo:
         if not self.cancelar.is_set():
             self.avisar("escrever", {"texto": texto, "fim": False}); self._primeira()
 
+    COMECA = re.compile(r"(?:jogar|joga|comecar|iniciar|start|play|novo jogo|new game|nova partida|jogar de novo|play again|jogar novamente|reiniciar|restart)(?: (?:o )?(?:jogo|partida|game|now|agora|again))?")
+
+    def _e_de_jogo(self):
+        """Ela pediu para ele jogar um JOGO? «Dá play no vídeo» e «reinicia o servidor de novo» têm as mesmas palavras, e o botão é o que ela quer."""
+        d = self._dito(); return travas.pediu_para_jogar(d) and bool(self.partidas or travas.JOGO.search(travas.liso(d)))
+
+    def _segura_o_comeco(self, lista):
+        """Ela pediu para ele jogar, e a IA aperta «Jogar» e só depois manda «jogar»: a partida correria enquanto a estratégia é escrita, e a primeira se perderia. O clique fica guardado, e quem o dá é a partida, já sabendo jogar.
+        Não veio «jogar» nenhum? O clique sai, no lugar dele."""
+        preso, espera = None, []
+        for a in lista:
+            if a["acao"] in ("clicar", "entrar") and self.jogar and not preso:
+                nome = next((n for n in (str((getattr(self.tela, "_botoes", {}).get(a.get("n")) or ("",))[0]), str(a.get("alvo") or "")) if self.COMECA.fullmatch(" ".join(re.findall(r"[a-z]+", travas.liso(n))))), "")      # o número pode ser de um e o nome de outro
+                if nome and self._e_de_jogo():
+                    preso = a, nome; continue
+            if preso and a["acao"] == "esperar":               # «clicar Jogar», «esperar», «jogar»: com o clique guardado, não há o que esperar
+                espera.append(a); continue
+            if preso and a["acao"] == "jogar":
+                a, preso = {**a, "inicio": preso[1] if a.get("inicio", "ja") == "ja" else a["inicio"]}, None
+            elif preso and a["acao"] not in ("tarefa", "lembrar"):
+                yield preso[0]; preso = None; yield from espera
+            espera = espera if preso else []; yield a
+        if preso and not self._so_comecou:                     # apertava «Jogar», dizia «pronto» e não jogava (quatro em linha, 20/12/2026)
+            self._so_comecou = True; yield {"acao": "aviso", "texto": f"não cliquei em «{preso[1]}»: ela pediu para VOCÊ jogar, e quem começa a partida é o «jogar», com a estratégia já pronta. Mande agora «jogar X Y LARGURA ALTURA reflexo|turno «{preso[1]}» NOME DO JOGO: a regra». Só se for cartas, palavras ou figuras, clique de novo e jogue com cliques"}
+        elif preso:
+            yield preso[0]; yield from espera
+
+    _so_comecou = False
+
     def _seguir(self, lista):
         """Faz as ações da resposta, uma a uma, assim que chegam."""
         feitos, previsto, certo, cego, trocando, sem_volta, mexidas, aprende, lugar = [], None, True, False, False, False, self.mexidas, None, self._lugar() if self.habitos else ""; self.ensino, self._apontado = [], None
         try:
-            for a in self._sem_dobrar(lista, feitos):
+            for a in self._sem_dobrar(self._segura_o_comeco(lista), feitos):
                 q = a["acao"]
                 if self.preparando and not self._prepara(a):
                     return self._preparado(feitos)
+                if q == "aviso":
+                    feitos.append(a["texto"]); break
                 if q == "tarefa":
                     self.avisar("tarefa", a["texto"][:40]); continue
                 if q == "lembrar":
@@ -1184,7 +1260,7 @@ class Voo:
                     self._ouvir()
                     if self.novas or self.cancelar.is_set():
                         break
-                r, certo = self._fazer(a); self._trilhar(a, certo and r is not None); self.deu_errado = not certo and r is not None      # perguntou e espera por ela: não é erro
+                self.releu = False; r, certo = self._fazer(a); self._trilhar(a, certo and r is not None); self.deu_errado = not certo and r is not None      # perguntou e espera por ela: não é erro
                 if r is None:
                     self.ativo = False; break
                 feitos.append(r); self.avisar("agiu", r); self.memoria.fez(r); self.rastro = [*self.rastro, "esperei" if q == "esperar" else r][-VOLTAS:]; mostrou = r.startswith("mostrei"); self.mexidas += q not in ("anotar", "limpar", "escrever", "esperar", "achar", "numero") and not mostrou

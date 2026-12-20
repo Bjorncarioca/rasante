@@ -1,10 +1,12 @@
 # Monta e prova o Rasante num Mac. Só roda quando alguém manda: minuto de Mac conta dez vezes na cota do GitHub.
+# O .dmg (700 MB) só fica guardado com «guardar», no repositório público (grátis) e por um dia: em 20/12/2026 as cópias de teste no privado somavam 7,5 GB, e o plano inclui 0,5.
 name: mac
 on:
   workflow_dispatch:
     inputs:
       chips: { description: 'apple, intel ou os dois', default: 'apple' }
       prova: { description: 'rodar a prova na tela', type: boolean, default: true }
+      guardar: { description: 'guardar o .dmg por um dia, para lançar versão', type: boolean, default: false }
 permissions: { contents: read }
 jobs:
   montar:
@@ -49,6 +51,7 @@ jobs:
           PLAYWRIGHT="$RUNNER_TEMP/pw/node_modules/playwright-core" RASANTE_PRONTO=1 RASANTE_IA=mentira FOTOS="$PWD/fotos" RASANTE_ELECTRON="$PWD/mac/saida/Rasante.app/Contents/MacOS/Rasante" node provas/sozinho_real.cjs
       - uses: actions/upload-artifact@v5
         if: always()
-        with: { name: 'fotos-${{ matrix.maquina }}', path: fotos, if-no-files-found: ignore }
+        with: { name: 'fotos-${{ matrix.maquina }}', path: fotos, if-no-files-found: ignore, retention-days: 2 }
       - uses: actions/upload-artifact@v5
-        with: { name: 'rasante-${{ matrix.maquina }}', path: 'mac/saida/*.dmg', compression-level: 0, retention-days: 7 }
+        if: inputs.guardar && !github.event.repository.private
+        with: { name: 'rasante-${{ matrix.maquina }}', path: 'mac/saida/*.dmg', compression-level: 0, retention-days: 1 }
