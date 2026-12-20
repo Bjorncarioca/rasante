@@ -48,10 +48,12 @@ final class Ouvido {
     static final java.util.Set<Integer> NOSSAS = java.util.concurrent.ConcurrentHashMap.newKeySet();
     private volatile boolean outroGrava; private volatile long outroAte = -99_999; private boolean avisouOutro; private int olhou, outroApp;
     /** 17/12/2026: ele ditava no teclado do celular e o Rasante tomava cada pedaço por pedido. Ditado do teclado, áudio do WhatsApp ou ligação: fica quieto até um segundo e meio depois. */
+    static boolean outro(Context c) { try { for (android.media.AudioRecordingConfiguration x : ((android.media.AudioManager) c.getSystemService(Context.AUDIO_SERVICE)).getActiveRecordingConfigurations()) if (!NOSSAS.contains(x.getClientAudioSessionId())) return true; } catch (RuntimeException ignora) { } return false; }
+    /** Chamou o Google, e não a mim: quieto por quatro segundos. Se ele abrir e ouvir, o microfone dele prolonga o silêncio sozinho. */
+    private boolean praOGoogle(String t) { if (!Nome.google(t)) return false; if (!quieto()) o.outraVoz(true); outroAte = SystemClock.uptimeMillis() + 2500; alheia = true; return true; }
     private void outroGravando() {
-        boolean sim = false;
-        try { for (android.media.AudioRecordingConfiguration x : ((android.media.AudioManager) c.getSystemService(Context.AUDIO_SERVICE)).getActiveRecordingConfigurations()) if (!NOSSAS.contains(x.getClientAudioSessionId())) { sim = true; break; } } catch (RuntimeException ignora) { }
-        if (sim) outroAte = SystemClock.uptimeMillis();
+        boolean sim = outro(c);
+        if (sim) outroAte = Math.max(outroAte, SystemClock.uptimeMillis());
         if (sim == outroGrava) return; outroGrava = sim;
         if (sim) { alheia = true; outroApp++; if (!avisouOutro) { avisouOutro = true; h.post(() -> o.avisa("Outro aplicativo está usando o microfone: fico quieto")); } }
     }
@@ -114,7 +116,7 @@ final class Ouvido {
     /** A frase escrita só segue se a voz for dela. A conferência começou quando ela se calou: aqui quase sempre já está pronta. */
     private String ultimo = ""; private long ultimoEm = -99_999;
     private void entregar(String t) {
-        if (quieto()) return;                                                       // falou para outro aplicativo
+        if (quieto() || praOGoogle(t)) return;                                      // falou para outro aplicativo
         long agora = SystemClock.uptimeMillis(); if (t.equals(ultimo) && agora - ultimoEm < 1200) return; ultimo = t; ultimoEm = agora;      // o reconhecedor às vezes devolve a mesma frase duas vezes: um pedido só
         boolean e = eco; if (Guarda.teste(c) && !o.secreta()) Log.i("Rasante", "ouvi: " + t); boolean m = e && midia, chamou = CHAMOU.matcher(t).matches(); if (e && !confere() && (o.repete(t) || m && !chamou)) return;      // com vídeo tocando e sem voz cadastrada, só vale quem chama pelo nome
         if (!confere()) { if (e) o.interrompeu(); entregues++; o.frase(t); return; }
@@ -217,7 +219,7 @@ final class Ouvido {
     private final class Escuta implements RecognitionListener {
         private final int eu; Escuta(int eu) { this.eu = eu; }
         private String texto(Bundle b) { ArrayList<String> l = b == null ? null : b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION); return l == null || l.isEmpty() ? "" : l.get(0).trim(); }
-        @Override public void onPartialResults(Bundle b) { if (eu != escuta) return; String t = texto(b); if (!t.isEmpty() && !t.equals(parcial)) { parcial = t; mudou = SystemClock.uptimeMillis(); erros = 0; if (!alheia && !(eco && o.repete(t))) o.parcial(t); } }
+        @Override public void onPartialResults(Bundle b) { if (eu != escuta) return; String t = texto(b); if (!t.isEmpty() && !t.equals(parcial)) { parcial = t; mudou = SystemClock.uptimeMillis(); erros = 0; if (!praOGoogle(t) && !alheia && !(eco && o.repete(t))) o.parcial(t); } }
         @Override public void onResults(Bundle b) { if (eu != escuta) return; String t = texto(b); if (t.isEmpty()) t = parcial; boolean meio = boca != null; erros = 0; if (meio) { try { boca.close(); } catch (IOException ignora) { } boca = null; } solta(); if (!t.isEmpty()) entregar(t); }
         @Override public void onError(int e) {
             if (eu != escuta) return;

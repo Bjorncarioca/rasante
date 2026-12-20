@@ -25,23 +25,32 @@ final class Camada {
     interface Ouvinte { void acao(String a); void toque(long quando); }
 
     final WebView tela; private volatile int topo; final float denso;
-    private final WindowManager wm; private final WindowManager.LayoutParams lp; private final Context c; private final Ouvinte o;
-    private final Handler h = new Handler(Looper.getMainLooper()); private final List<View> zonas = new ArrayList<>(); private final View vigia; private final List<String> fila = new ArrayList<>();
-    private String ultimas = ""; private boolean pronta, fechada, escrevendo; private long meuToque;
+    private WindowManager wm; private WindowManager.LayoutParams lp; private Context c; private final Ouvinte o;
+    private final Handler h = new Handler(Looper.getMainLooper()); private final List<View> zonas = new ArrayList<>(); private View vigia; private final List<String> fila = new ArrayList<>();
+    private String ultimas = ""; private boolean pronta, fechada, escrevendo; boolean morreu; private long meuToque;
 
     @SuppressLint({"SetJavaScriptEnabled", "ClickableViewAccessibility"})
+    /** Só monta a folha e carrega o desenho, sem mostrar nada: isso leva perto de dois segundos, e fica feito de antemão. Parada não gasta: escondida, o desenho dela dorme (nunca `pauseTimers`: ele para os relógios de TODAS as folhas do aplicativo, e a chegada abria vazia), e com pouca memória o Android pode levá-la (`morreu`). Quem põe na tela é `mostrar`. */
     Camada(Context c, Ouvinte o) {
-        this.c = c; this.o = o; wm = c.getSystemService(WindowManager.class); denso = c.getResources().getDisplayMetrics().density;
-        Rect b = wm.getMaximumWindowMetrics().getBounds(); medir();
-        tela = new WebView(c); tela.setBackgroundColor(0); tela.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS); WebSettings s = tela.getSettings(); s.setJavaScriptEnabled(true); s.setAllowFileAccess(true); s.setTextZoom(100);
+        this.c = c; this.o = o; denso = c.getResources().getDisplayMetrics().density; WindowManager m = c.getSystemService(WindowManager.class); Rect b = m.getMaximumWindowMetrics().getBounds(); medir(m);
+        tela = new WebView(c); tela.setBackgroundColor(0); tela.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_WAIVED, true);
+        tela.setWebViewClient(new android.webkit.WebViewClient() { @Override public boolean onRenderProcessGone(WebView v, android.webkit.RenderProcessGoneDetail d) { morreu = true; return wm == null; } });
+        tela.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS); WebSettings s = tela.getSettings(); s.setJavaScriptEnabled(true); s.setAllowFileAccess(true); s.setTextZoom(100);
         tela.addJavascriptInterface(new Object() {
             @JavascriptInterface public void acao(String a) { h.post(() -> { if (a.equals("digitar")) escrever(true); else { if (a.equals("fim-digitar") || a.startsWith("pedido:")) escrever(false); o.acao(a); } }); }
             @JavascriptInterface public float topo() { return topo / denso; }
             @JavascriptInterface public void areas(String a) { h.post(() -> zonear(a)); }
-            @JavascriptInterface public void pronta() { h.post(() -> { pronta = true; for (String x : fila) tela.evaluateJavascript(x, null); fila.clear(); }); }
+            @JavascriptInterface public void pronta() { Tempo.marca("pronta"); h.post(() -> { if (fechada) return; pronta = true; if (wm == null) tela.onPause(); for (String x : fila) tela.evaluateJavascript(x, null); fila.clear(); }); }
         }, "Android");
+        tela.measure(View.MeasureSpec.makeMeasureSpec(b.width(), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(b.height(), View.MeasureSpec.EXACTLY)); tela.layout(0, 0, b.width(), b.height()); tela.loadUrl("file:///android_asset/celular.html");
+    }
+
+    /** Põe a folha por cima de tudo. `c`: o acesso à tela, o único que pode. */
+    @SuppressLint("ClickableViewAccessibility")
+    void mostrar(Context c) {
+        this.c = c; wm = c.getSystemService(WindowManager.class); Rect b = wm.getMaximumWindowMetrics().getBounds(); medir(wm);
         lp = janela(0, 0, b.width(), b.height(), WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE); lp.setTitle("Rasante");
-        wm.addView(tela, lp); tela.loadUrl("file:///android_asset/celular.html");
+        tela.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false); tela.onResume(); wm.addView(tela, lp); if (pronta) Tempo.marca("pronta"); if (pronta) tela.evaluateJavascript("dispatchEvent(new Event('resize'))", null);
         // a pessoa pôs o dedo na tela: ele para e espera. Toque em botão nosso, ou feito por nós, não conta (quem filtra o nosso gesto é o Piloto)
         vigia = new View(c); vigia.setOnTouchListener((v, e) -> { if (e.getActionMasked() == MotionEvent.ACTION_OUTSIDE) { long t = e.getEventTime(); h.postDelayed(() -> { if (Math.abs(meuToque - t) > 150) o.toque(t); }, 60); } return false; });
         wm.addView(vigia, janela(0, 0, 1, 1, WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH));
@@ -52,9 +61,9 @@ final class Camada {
         p.gravity = Gravity.TOP | Gravity.LEFT; p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS; p.setFitInsetsTypes(0); return p;
     }
 
-    private void medir() { topo = wm.getMaximumWindowMetrics().getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.statusBars() | WindowInsets.Type.displayCutout()).top; }
+    private void medir(WindowManager wm) { topo = wm.getMaximumWindowMetrics().getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.statusBars() | WindowInsets.Type.displayCutout()).top; }
     /** Ela virou o celular: a folha toma o tamanho novo. */
-    void virou() { if (fechada) return; medir(); Rect b = wm.getMaximumWindowMetrics().getBounds(); lp.width = b.width(); lp.height = b.height(); wm.updateViewLayout(tela, lp); ultimas = ""; }
+    void virou() { if (fechada || wm == null) return; medir(wm); Rect b = wm.getMaximumWindowMetrics().getBounds(); lp.width = b.width(); lp.height = b.height(); wm.updateViewLayout(tela, lp); ultimas = ""; }
 
     /** Manda um recado para o desenho. Pontos em pixels da tela viram pontos da folha da camada. */
     void diz(JSONObject m) {
@@ -68,7 +77,7 @@ final class Camada {
 
     private boolean acesa; private final Runnable apagar = () -> acender(false);
     /** Enquanto ele trabalha ou espera uma resposta, a tela não apaga sozinha (uso real, 17/12/2026: apagava no meio da tarefa). Parado, em dois minutos ela volta a obedecer ao tempo que a pessoa escolheu no celular. */
-    private void acender(boolean sim) { if (fechada || sim == acesa) return; acesa = sim; int f = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON; lp.flags = sim ? lp.flags | f : lp.flags & ~f; wm.updateViewLayout(tela, lp); }
+    private void acender(boolean sim) { if (fechada || wm == null || sim == acesa) return; acesa = sim; int f = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON; lp.flags = sim ? lp.flags | f : lp.flags & ~f; wm.updateViewLayout(tela, lp); }
 
     /** A caixa de digitar precisa do teclado: enquanto ela está aberta, a camada recebe o foco. */
     private void escrever(boolean sim) {
@@ -91,7 +100,7 @@ final class Camada {
 
     @SuppressLint("ClickableViewAccessibility")
     private void zonear(String a) {
-        if (fechada || passando || a.equals(ultimas)) return;
+        if (fechada || wm == null || passando || a.equals(ultimas)) return;
         ultimas = a;
         try {
             JSONArray l = new JSONArray(a); int folga = Math.round(8 * denso);
@@ -111,6 +120,6 @@ final class Camada {
 
     void fechar() {
         if (fechada) return;
-        fechada = true; for (View v : zonas) wm.removeView(v); zonas.clear(); wm.removeView(vigia); wm.removeView(tela); tela.destroy();
+        fechada = true; if (wm != null) { for (View v : zonas) wm.removeView(v); zonas.clear(); wm.removeView(vigia); wm.removeView(tela); } tela.destroy();
     }
 }

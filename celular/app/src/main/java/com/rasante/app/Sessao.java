@@ -46,7 +46,7 @@ public class Sessao extends Service implements Camada.Ouvinte, Ouvido.Ouvinte {
     static void fechar(Context c, String porque) { Sessao s = eu; if (s != null) s.h.post(() -> s.sair(porque)); }
 
     @Override public IBinder onBind(Intent i) { return null; }
-    @Override public void onConfigurationChanged(android.content.res.Configuration n) { super.onConfigurationChanged(n); h.postDelayed(() -> { if (camada != null) camada.virou(); mudou(); }, 60); }
+    @Override public void onConfigurationChanged(android.content.res.Configuration n) { super.onConfigurationChanged(n); h.postDelayed(() -> { if (camada != null) camada.virou(); if (armada != null && armada.denso != getResources().getDisplayMetrics().density) { desarmar(); armar(); } mudou(); }, 60); }
     @Override public int onStartCommand(Intent i, int f, int id) {
         if (i == null) { Chamado.conta(this, "voltou"); Guarda.acesso(this, false); Voltou.avisar(this); stopSelf(); return START_NOT_STICKY; }      // o Android encerrou o Rasante para economizar e o trouxe de volta: sem um toque dela, o microfone não liga
         NotificationManager n = getSystemService(NotificationManager.class); n.createNotificationChannel(new NotificationChannel("aberto", "Rasante aberto", NotificationManager.IMPORTANCE_LOW));
@@ -54,7 +54,7 @@ public class Sessao extends Service implements Camada.Ouvinte, Ouvido.Ouvinte {
         if (i != null && i.hasExtra("vigiar")) { if (!aberta && !saindo) { ouvirDe = i.getStringExtra("gravada"); descansar(); } return START_STICKY; }
         if (saindo) { reabrir = i; return START_STICKY; }      // chamaram de novo enquanto a ave ainda saía: abre assim que ela sair
         if (eu != null && camada != null) { String p = i.getStringExtra("pedido"); if (p != null) manda(o("pedido").put2("texto", p)); return START_STICKY; }
-        comecar(i); return START_STICKY;
+        Tempo.zera("toque", SystemClock.uptimeMillis()); comecar(i); return START_STICKY;
     }
     /** Aberto: toque fecha. Só ouvindo o nome: toque abre. */
     private Notification aviso(boolean nome) {
@@ -64,11 +64,16 @@ public class Sessao extends Service implements Camada.Ouvinte, Ouvido.Ouvinte {
     /** Fechado: fica ouvindo só o nome, se ela quis; senão, vai embora de vez. */
     private void descansar() {
         if (!Guarda.jeito(this, "chamar") || !Guarda.ouve(this)) { parar(); return; }
-        getSystemService(NotificationManager.class).notify(1, aviso(true)); if (chamado != null) return; Voz v = voz != null ? voz : new Voz(this);
+        lerApps(); h.postDelayed(armar, 1500); getSystemService(NotificationManager.class).notify(1, aviso(true)); if (chamado != null) return; Voz v = voz != null ? voz : new Voz(this);
         chamado = new Chamado(this, v, new Chamado.Ouvinte() {
             @Override public void chamou(String pedido) {
                 if (getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()) { Chamado.conta(Sessao.this, "bloqueado"); tremer(); Boca b = new Boca(Sessao.this); b.falar("Desbloqueie o celular para eu começar."); h.postDelayed(b::fechar, 6000); return; }
                 tremer(); Log.i("Rasante", "chamaram"); comecar(new Intent().putExtra("pedido", pedido.isEmpty() ? null : pedido)); getSystemService(NotificationManager.class).notify(1, aviso(false));
+            }
+            @Override public void talvez() { lerApps(); }
+            @Override public void quase() {      // se não era o chamado, o Piloto desliga sozinho em quatro segundos; se ele nem chegou a ligar, desliga-se daqui
+                if (aberta || getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()) return; Piloto.adiado = SystemClock.uptimeMillis(); if (Piloto.eu != null || Guarda.travado(Sessao.this) || !Guarda.acesso(Sessao.this, true)) return;
+                adiantei = SystemClock.uptimeMillis(); h.postDelayed(() -> { if (eu == null && Piloto.eu == null) Guarda.acesso(Sessao.this, false); }, 6000);
             }
             @Override public void pelaRede() { nomePelaRede = true; getSystemService(NotificationManager.class).notify(1, aviso(true)); }
             @Override public void mudou(boolean ouvindo) { ouveNome = ouvindo; if (espera == null) espera = new Espera(Sessao.this, Sessao.this::pediram); espera.ligar(ouvindo); Log.i("Rasante", ouvindo ? "ouvindo o nome" : "parei de ouvir o nome"); }
@@ -79,24 +84,40 @@ public class Sessao extends Service implements Camada.Ouvinte, Ouvido.Ouvinte {
         if (aberta || chamado == null) return; if (!getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()) { tremer(); acordado = true; comecar(new Intent()); getSystemService(NotificationManager.class).notify(1, aviso(false)); return; }
         NotificationManager n = getSystemService(NotificationManager.class); n.createNotificationChannel(new NotificationChannel("pedido", "Pedidos do computador", NotificationManager.IMPORTANCE_HIGH)); n.notify(3, new Notification.Builder(this, "pedido").setSmallIcon(R.drawable.ave).setContentTitle(de + " pediu para fazer no celular").setContentText(texto).setStyle(new Notification.BigTextStyle().bigText(texto)).setAutoCancel(true).setContentIntent(PendingIntent.getActivity(this, 5, new Intent(this, Abrir.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)).build());
     }
+    // ── o que se adianta enquanto o nome ainda está sendo escrito (20/12/2026: do chamado até a ave eram 4 a 7 s, tudo em fila) ──
+    private Camada armada; private long adiantei = -99_999; private final Runnable armar = this::armar;
+    private void desarmar() { h.removeCallbacks(armar); if (armada != null) { armada.fechar(); armada = null; } }
+    private void armar() { h.removeCallbacks(armar); if (armada != null && armada.morreu) desarmar(); if (armada == null && camada == null && !saindo) armada = new Camada(this, this); }
+    /** Os aplicativos instalados, nome → pacote. Ler os nomes de todos leva perto de um segundo: lê-se fora da linha principal, e de antemão. */
+    private static volatile java.util.Map<String, String> instalados; private static final java.util.concurrent.atomic.AtomicBoolean lendoApps = new java.util.concurrent.atomic.AtomicBoolean();
+    private void lerApps() { if (lendoApps.compareAndSet(false, true)) new Thread(() -> { try { instalados = lista(); } catch (RuntimeException e) { Log.w("Rasante", "aplicativos", e); } finally { lendoApps.set(false); } }, "aplicativos").start(); }
+    private java.util.Map<String, String> lista() { java.util.Map<String, String> m = new java.util.LinkedHashMap<>(); PackageManager pm = getPackageManager(); for (ResolveInfo r : pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)) if (!r.activityInfo.packageName.equals(getPackageName())) m.putIfAbsent(r.loadLabel(pm).toString(), r.activityInfo.packageName); return m; }
     private void pararChamado() { if (espera != null) espera.ligar(false); if (chamado != null) { chamado.desligar(); chamado = null; ouveNome = false; } }
     private android.content.BroadcastReceiver provas;
     /** Só na versão de teste: o pedido chega como se tivesse sido falado, sem abrir janela nenhuma por cima. */
     private void ouvirProvas() { if (!Guarda.teste(this) || provas != null) return; provas = new android.content.BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { String t = i.getStringExtra("texto"); if (t != null) frase(t); String d = i.getStringExtra("diz"); if (d != null && boca != null) boca.falar(d); String g = i.getStringExtra("grava"); if (g != null && boca != null) boca.gravar(g, new java.io.File(getFilesDir(), "tts.wav")); } }; registerReceiver(provas, new android.content.IntentFilter("com.rasante.PROVA"), Context.RECEIVER_EXPORTED); }
     private void comecar(Intent i) {
-        ouvirProvas(); pararChamado();
-        eu = this; aberta = true; saindo = false; getSystemService(NotificationManager.class).cancel(3); tentou = 0; pendente = false; pedido = i == null ? null : i.getStringExtra("pedido"); gravada = i == null ? null : i.getStringExtra("gravada"); novasMaos();
+        ouvirProvas(); lerApps(); boolean jaPedi = SystemClock.uptimeMillis() - adiantei < 3000; adiantei = -99_999;
+        eu = this; aberta = true; saindo = false; vezes++; getSystemService(NotificationManager.class).cancel(3); tentou = 0; pendente = false; pedido = i == null ? null : i.getStringExtra("pedido"); gravada = i == null ? null : i.getStringExtra("gravada"); novasMaos();
         if (Piloto.eu != null) aoLigar();
-        else if (Guarda.travado(this)) { Guarda.acesso(this, false); h.postDelayed(() -> { if (!saindo && Piloto.eu == null) Guarda.acesso(this, true); }, 700); h.postDelayed(() -> { if (camada == null) sair(""); }, 8700); }
+        else if (jaPedi) { int v = vezes; h.postDelayed(() -> { if (v == vezes && eu == this && !saindo && camada == null && Piloto.eu == null) ligarAcesso(); }, 2000); }      // já está ligando
+        else ligarAcesso();
+        pararChamado(); if (Piloto.eu == null && camada == null) armar();      // aberto pelo toque: monta a folha enquanto o acesso liga
+    }
+    private int vezes;      // quantas vezes ele já abriu: o que ficou agendado numa vez não fecha a seguinte
+    private void desiste(long ms) { int v = vezes; h.postDelayed(() -> { if (v == vezes && eu == this && camada == null) sair(""); }, ms); }
+    private void ligarAcesso() {
+        int v = vezes;
+        if (Guarda.travado(this)) { Guarda.acesso(this, false); h.postDelayed(() -> { if (v == vezes && eu == this && !saindo && Piloto.eu == null) Guarda.acesso(this, true); }, 700); desiste(8700); }
         else if (!Guarda.acesso(this, true)) { sair(""); startActivity(new Intent(this, Painel.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
-        else h.postDelayed(() -> { if (camada == null) sair(""); }, 8000);
+        else desiste(8000);
     }
 
     /** O acesso à tela ficou pronto. */
     void aoLigar() { h.post(() -> {
-        if (camada != null || saindo || Piloto.eu == null) return;
-        camada = new Camada(Piloto.eu, this); camada.diz(o("estado").put2("estado", "chegando")); Piloto.aoMudar = this::mudou; if (Guarda.jeito(this, "falar")) boca = new Boca(this); conectar();
-        if (Guarda.ouve(this)) { voz = new Voz(this); ouvido = new Ouvido(this, this, gravada, nomesDosApps(), voz); new Thread(() -> { try { Voz.preparar(this); } catch (Exception e) { Log.w("Rasante", "voz", e); } }, "voz").start(); }
+        if (camada != null || saindo || eu != this || Piloto.eu == null) return; Tempo.marca("acesso");
+        armar(); camada = armada; armada = null; camada.mostrar(Piloto.eu); Tempo.marca("camada"); camada.diz(o("estado").put2("estado", "chegando")); Piloto.aoMudar = this::mudou; if (Guarda.jeito(this, "falar")) boca = new Boca(this); conectar();
+        if (Guarda.ouve(this)) { voz = new Voz(this); ouvido = new Ouvido(this, this, gravada, nomesDosApps(), voz); new Thread(() -> { try { Voz.preparar(this); } catch (Exception e) { Log.w("Rasante", "voz", e); } }, "voz").start(); } Tempo.marca("montou");
     }); }
     void aoDesligar() { h.post(() -> sair("")); }
 
@@ -109,9 +130,9 @@ public class Sessao extends Service implements Camada.Ouvinte, Ouvido.Ouvinte {
     private void manda(JSONObject m) { WebSocket f = fio; if (f != null && conectado) f.send(m.toString()); }
 
     private void conectar() {
-        if (saindo) return;
+        if (saindo || eu != this) return;
         fio = REDE.newWebSocket(new Request.Builder().url(Guarda.servidor(this).replaceFirst("^http", "ws")).header("Authorization", "Bearer " + Guarda.senha(this)).build(), new WebSocketListener() {
-            @Override public void onOpen(WebSocket w, Response r) { h.post(() -> { if (w != fio || saindo) return; novasMaos(); conectado = true; tentou = 0; caiuEm = 0; if (camada != null) camada.diz(o("recado").put2("texto", "")); manda(ola()); h.removeCallbacks(boletim); h.postDelayed(boletim, 4000); mudou(); if (pedido != null) { manda(o("pedido").put2("texto", pedido)); pedido = null; } else if (guardado != null && SystemClock.uptimeMillis() - guardadoEm < 45_000) { manda(o("fala").put2("texto", guardado)); respondeu = false; vigiaResposta(); } guardado = null; }); }
+            @Override public void onOpen(WebSocket w, Response r) { h.post(() -> { if (w != fio || saindo) return; Tempo.marca("rede"); novasMaos(); conectado = true; tentou = 0; caiuEm = 0; if (camada != null) camada.diz(o("recado").put2("texto", "")); manda(ola()); h.removeCallbacks(boletim); h.postDelayed(boletim, 4000); mudou(); if (pedido != null) { manda(o("pedido").put2("texto", pedido)); pedido = null; } else if (guardado != null && SystemClock.uptimeMillis() - guardadoEm < 45_000) { manda(o("fala").put2("texto", guardado)); respondeu = false; vigiaResposta(); } guardado = null; }); }
             @Override public void onMessage(WebSocket w, String t) { if (w == fio) { respondeu = true; chegou(t); } }
             @Override public void onClosing(WebSocket w, int c, String p) { w.close(1000, null); if (w == fio) caiu(c == 4001 ? "Este aparelho não está mais autorizado. Pareie de novo pelo Admin." : null); }
             @Override public void onFailure(WebSocket w, Throwable e, Response r) { Log.w("Rasante", "conexão: " + e + (r == null ? "" : " " + r.code())); if (w == fio) caiu(r != null && (r.code() == 401 || r.code() == 403) ? "Este aparelho não está autorizado. Pareie de novo pelo Admin." : null); }
@@ -131,14 +152,13 @@ public class Sessao extends Service implements Camada.Ouvinte, Ouvido.Ouvinte {
         String q = Local.entender(t, apps()); Piloto p = Piloto.eu; if (q == null || p == null) { guardado = t; guardadoEm = SystemClock.uptimeMillis(); if (camada != null) camada.diz(o("recado").put2("texto", "Sem internet. Pedido guardado").put2("fica", true)); return; }
         if (q.equals("sair")) { sair(""); return; } Chamado.conta(this, "local"); maos.execute(() -> { String e; try { e = q.startsWith("abrir:") ? p.abrir(q.substring(6)) : p.tecla(q.substring(6)); } catch (InterruptedException x) { return; } tremer(); if (!e.isEmpty()) h.post(() -> { if (camada != null) camada.diz(o("recado").put2("texto", "Não deu: " + e)); }); });
     }
-    private java.util.Map<String, String> apps() { java.util.Map<String, String> m = new java.util.LinkedHashMap<>(); PackageManager pm = getPackageManager(); for (ResolveInfo r : pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)) if (!r.activityInfo.packageName.equals(getPackageName())) m.putIfAbsent(r.loadLabel(pm).toString(), r.activityInfo.packageName); return m; }
+    private java.util.Map<String, String> apps() { java.util.Map<String, String> m = instalados; return m != null ? m : (instalados = lista()); }
 
     /** Os nomes que ele mais vai dizer: ajudam o reconhecimento a não ouvir «meu Fit» no lugar de «meu feed». */
-    private java.util.ArrayList<String> nomesDosApps() { java.util.ArrayList<String> l = new java.util.ArrayList<>(java.util.List.of("Rasante", "rola o feed", "feed", "direct", "stories", "responde", "manda mensagem", "volta", "tela inicial", "notificações", "WhatsApp", "abre", "pesquisa", "grupo")); PackageManager pm = getPackageManager(); for (ResolveInfo r : pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)) l.add(r.loadLabel(pm).toString()); return l; }
+    private java.util.ArrayList<String> nomesDosApps() { java.util.ArrayList<String> l = new java.util.ArrayList<>(java.util.List.of("Rasante", "rola o feed", "feed", "direct", "stories", "responde", "manda mensagem", "volta", "tela inicial", "notificações", "WhatsApp", "abre", "pesquisa", "grupo")); l.addAll(apps().keySet()); return l; }
 
     private JSONObject ola() {
-        Rect b = getSystemService(WindowManager.class).getMaximumWindowMetrics().getBounds(); JSONObject apps = new JSONObject(); PackageManager pm = getPackageManager();
-        for (ResolveInfo r : pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)) try { String n = r.loadLabel(pm).toString(); if (!r.activityInfo.packageName.equals(getPackageName()) && !apps.has(n)) apps.put(n, r.activityInfo.packageName); } catch (JSONException ignora) { }
+        Rect b = getSystemService(WindowManager.class).getMaximumWindowMetrics().getBounds(); JSONObject apps = new JSONObject(apps());
         J jeito = new J(); for (String k : Guarda.JEITOS) jeito.put2(k, Guarda.jeito(this, k)); jeito.put2("so_eu", Guarda.soEu(this));
         JSONObject bat = null; try { bat = Bateria.conta(this); } catch (JSONException ignora) { }
         return o("ola").put2("jeito", jeito).put2("bateria", bat).put2("fechado", fechado()).put2("acordado", acordado).put2("versao", BuildConfig.VERSION_NAME).put2("codigo", BuildConfig.VERSION_CODE).put2("voz_em", voz == null ? -1 : voz.em()).put2("aparelho", Build.MANUFACTURER + " " + Build.MODEL).put2("android", Build.VERSION.SDK_INT).put2("tela", new org.json.JSONArray().put(b.width()).put(b.height())).put2("denso", getResources().getDisplayMetrics().density).put2("apps", apps);
@@ -153,7 +173,7 @@ public class Sessao extends Service implements Camada.Ouvinte, Ouvido.Ouvinte {
         } catch (JSONException | RuntimeException e) { return null; }
     }
     /** De dez em dez segundos, e quando abre: como anda o ouvido. Só números; o que foi dito não vai aqui. */
-    private final Runnable boletim = new Runnable() { @Override public void run() { if (eu != Sessao.this || saindo) return; Ouvido x = ouvido; if (x != null && conectado) try { manda(o("boletim").put2("versao", BuildConfig.VERSION_NAME).put2("ouvido", x.boletim()).put2("falha", Voz.falhou)); } catch (JSONException ignora) { } h.postDelayed(this, 10_000); } };
+    private final Runnable boletim = new Runnable() { @Override public void run() { if (eu != Sessao.this || saindo) return; Ouvido x = ouvido; if (x != null && conectado) try { manda(o("boletim").put2("versao", BuildConfig.VERSION_NAME).put2("ouvido", x.boletim()).put2("falha", Voz.falhou).put2("chamada", Tempo.conta())); if (Guarda.teste(Sessao.this)) Log.i("Rasante", "TEMPO " + Tempo.conta()); } catch (JSONException ignora) { } h.postDelayed(this, 10_000); } };
     /** A tela mudou: manda o que há nela, uma leitura por vez e com folga entre elas. Num feed com vídeo a tela muda sem parar: as leituras se empilhavam e a foto nunca chegava (Instagram, 16/12/2026). */
     private void mudou() {
         if (pendente || !conectado) return;
@@ -311,9 +331,9 @@ public class Sessao extends Service implements Camada.Ouvinte, Ouvido.Ouvinte {
             if (boca != null) { boca.fechar(); boca = null; }
             try { if (camada != null) camada.fechar(); } catch (RuntimeException e) { Log.w("Rasante", "camada", e); } finally { camada = null; }
             if (maos != null) maos.shutdownNow(); if (olhos != null) olhos.shutdownNow(); if (leitor != null) leitor.shutdownNow(); Intent de = reabrir; reabrir = null; if (de != null) { acordado = false; comecar(de); return; }
-            acordado = false; eu = null; try { if (!Guarda.acesso(this, false)) Log.i("Rasante", "o acesso à tela continua ligado"); } finally { if (Atualiza.ha(this) && Atualiza.pode(this) && Atualiza.semCusto(this)) Atualiza.baixar(getApplicationContext(), x -> h.post(() -> { if (eu == null) descansar(); })); else descansar(); }      // aconteça o que acontecer, o acesso desliga
+            acordado = saindo = false; eu = null; try { if (!Guarda.acesso(this, false)) Log.i("Rasante", "o acesso à tela continua ligado"); } finally { if (Atualiza.ha(this) && Atualiza.pode(this) && Atualiza.semCusto(this)) Atualiza.baixar(getApplicationContext(), x -> h.post(() -> { if (eu == null) descansar(); })); else descansar(); }      // aconteça o que acontecer, o acesso desliga
         }, espera);
     }
     private void parar() { if (eu == null && chamado == null) { stopForeground(STOP_FOREGROUND_REMOVE); stopSelf(); } }
-    @Override public void onDestroy() { aberta = viva = false; pararChamado(); if (boca != null) { boca.fechar(); boca = null; } if (provas != null) { unregisterReceiver(provas); provas = null; } if (ouvido != null) ouvido.desligar(); for (ExecutorService x : new ExecutorService[]{maos, olhos, leitor}) if (x != null) x.shutdownNow(); if (eu == this) { eu = null; Guarda.acesso(this, false); } super.onDestroy(); }
+    @Override public void onDestroy() { aberta = viva = false; desarmar(); pararChamado(); if (boca != null) { boca.fechar(); boca = null; } if (provas != null) { unregisterReceiver(provas); provas = null; } if (ouvido != null) ouvido.desligar(); for (ExecutorService x : new ExecutorService[]{maos, olhos, leitor}) if (x != null) x.shutdownNow(); if (eu == this) { eu = null; Guarda.acesso(this, false); } super.onDestroy(); }
 }

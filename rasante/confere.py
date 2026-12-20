@@ -21,15 +21,34 @@ def _chama(obj, n, *a):
     tabela = ctypes.cast(ctypes.cast(obj, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p)); return ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *[type(x) if isinstance(x, ctypes._SimpleCData) else ctypes.c_void_p for x in a])(tabela[n])(obj, *a)
 
 
-def _espera(op, prazo):
-    """O número que a operação devolveu, ou None se falhou, se a pessoa demorou ou se ela fechou."""
-    info, i, fim = ctypes.c_void_p(), _id(ANDAMENTO), time.time() + prazo
+def _janela():
+    """A pergunta do Windows que está na tela, ou 0. A que já respondeu fica um tempo escondida (14 = coberta pelo Windows): essa não conta."""
+    from ctypes import wintypes as w
+    u, achou = ctypes.WinDLL("user32"), []
+
+    def uma(h, _):
+        b, coberta = ctypes.create_unicode_buffer(60), w.DWORD(); u.GetClassNameW(w.HWND(h), b, 60)
+        if b.value == "Credential Dialog Xaml Host" and u.IsWindowVisible(w.HWND(h)):
+            ctypes.WinDLL("dwmapi").DwmGetWindowAttribute(w.HWND(h), 14, ctypes.byref(coberta), 4); achou.extend([] if coberta.value else [h])
+        return not achou
+    u.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_void_p, ctypes.c_void_p)(uma), 0); return achou[0] if achou else 0
+
+
+def _trazer(antes):
+    """Quem pede é o motor, e quem está na frente é o painel: o Windows abre a pergunta ATRÁS dele, e só um ícone pisca na barra de tarefas (medido em 19/12/2026, num notebook com PIN). Devolve True quando ela está na frente."""
+    from .telas_windows import para_frente, u32
+    h = _janela(); return bool(h and h != antes and (u32.GetForegroundWindow() == h or para_frente(h)))
+
+
+def _espera(op, prazo, trazer=lambda: True):
+    """O número que a operação devolveu, ou None se falhou, se a pessoa demorou ou se ela fechou. `trazer` corre até dar certo, uma vez só: depois, se ela for a outra janela, ninguém a puxa de volta."""
+    info, i, fim, veio = ctypes.c_void_p(), _id(ANDAMENTO), time.time() + prazo, False
     if _chama(op, 0, ctypes.byref(i), ctypes.byref(info)) < 0:
         return None
     try:
         estado = ctypes.c_int(0)
         while _chama(info, 7, ctypes.byref(estado)) >= 0 and estado.value == 0 and time.time() < fim:      # 0 = ainda está na tela
-            time.sleep(.05)
+            time.sleep(.05); veio = veio or trazer()
         if estado.value != 1:
             _chama(info, 9); return None                      # 9 = cancelar
         r = ctypes.c_int(-1); return r.value if _chama(op, 8, ctypes.byref(r)) >= 0 else None
@@ -87,6 +106,6 @@ def dono(janela, porque, prazo=90):
     """O Windows confirmou que é ela? Falso se não confirmou, se demorou ou se ela fechou."""
     try:
         with _Windows() as w:
-            i = _id(RESULTADO); return _espera(w.pede(PARA_JANELA, ctypes.c_void_p(janela), w.texto(porque), ctypes.byref(i)), prazo) == 0      # 0 = confirmado
+            i, velha = _id(RESULTADO), _janela(); return _espera(w.pede(PARA_JANELA, ctypes.c_void_p(janela), w.texto(porque), ctypes.byref(i)), prazo, lambda: _trazer(velha)) == 0      # 0 = confirmado
     except OSError:
         return False

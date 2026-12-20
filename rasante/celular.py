@@ -752,7 +752,7 @@ class MotorCelular(Motor):
         elif t == "outra_voz":
             self.diario.barrou("outra voz")
         elif t == "boletim":                                  # como anda o ouvido do aparelho, só em números: é por aqui que se descobre por que uma frase não chegou
-            f = Path(self.cfg["pasta"]) / "boletim.jsonl"; l = f.read_text(encoding="utf-8").splitlines()[-400:] if f.exists() else []; f.write_text("\n".join([*l, json.dumps({"h": time.strftime("%Y-%m-%d %H:%M:%S"), **{k: m[k] for k in ("versao", "ouvido", "falha", "fim") if k in m}}, ensure_ascii=False)[:900]]) + "\n", encoding="utf-8")
+            f = Path(self.cfg["pasta"]) / "boletim.jsonl"; l = f.read_text(encoding="utf-8").splitlines()[-400:] if f.exists() else []; f.write_text("\n".join([*l, json.dumps({"h": time.strftime("%Y-%m-%d %H:%M:%S"), **{k: m[k] for k in ("versao", "ouvido", "falha", "chamada", "fim") if k in m}}, ensure_ascii=False)[:900]]) + "\n", encoding="utf-8")
         elif t == "pedido":
             p = nome_certo(str(m.get("texto", ""))[:2000]); p = "resumo do dia" if BOM_DIA.fullmatch(travas.liso(p)) else sem_chamar(p); self._mudou_o_jeito(p) or self.digitadas.put(Escrita(p))
         elif t == "acao":

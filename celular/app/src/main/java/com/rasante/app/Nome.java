@@ -16,6 +16,17 @@ final class Nome {
     /** Só o nome, e mais nada. */
     static boolean so(String t) { return NOME.matcher(liso(t).replaceAll("[^a-z0-9]+", "")).matches(); }
 
+    private static final Pattern GOOGLE = Pattern.compile("^\\W*(?:(?:e|ai|o)\\W+)?(?:ok|okay|okey|oquei|hey|ei|oi|ola|alo|e\\W+ai)\\W+(?:google|gugol|gugou|gugo)\\b(?!\\W+(?:maps|agenda|calendario|drive|fotos?|play|chrome|tradutor|translate|docs|documentos|planilhas|sheets|meet|earth|lens|pay|wallet|carteira|home|noticias|news|keep|tv|one|gemini)\\b).*", Pattern.DOTALL);
+    /** «Ok Google, que horas são»: não é comigo (Castro, 20/12/2026: os dois se atrapalhavam). «O Google Maps», resposta a «qual aplicativo?», é. */
+    static boolean google(String t) { return GOOGLE.matcher(liso(t)).matches(); }
+
+    private static final Set<String> ANTES_DE = Set.of("mas", "mais", "as", "das", "pras", "vez", "mes", "dez", "paz", "gas", "les");      // «mas antes…» colado dá «masantes», que parece o nome mal escrito
+    /** O que já saiu escrito começa pelo nome? Ainda falta o «ativar», mas já vale ir adiantando. */
+    static boolean comeca(String t) {
+        java.util.ArrayList<String> p = new java.util.ArrayList<>(); Matcher m = PALAVRA.matcher(t); while (m.find() && p.size() < 4) p.add(liso(m.group())); int i = 0; while (i < p.size() && i < 2 && ANTES.contains(p.get(i))) i++;
+        return i < p.size() && NOME.matcher(p.get(i)).matches() || i + 1 < p.size() && !ANTES_DE.contains(p.get(i)) && NOME.matcher(p.get(i) + p.get(i + 1)).matches();
+    }
+
     /** Com a conversa dos outros por cima, às vezes só o «ativar» sobra escrito. Sozinho, e na voz dela, é o chamado: ninguém diz essa palavra solta. */
     static boolean soAtivar(String t) { return Set.of("ativar", "ativa", "ative", "ativado", "ativou").contains(liso(t).replaceAll("[^a-z0-9]+", "")); }
 

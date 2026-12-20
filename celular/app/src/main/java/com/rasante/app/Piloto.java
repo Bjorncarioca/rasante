@@ -43,7 +43,9 @@ public class Piloto extends AccessibilityService {
 
     final AtomicInteger mudancas = new AtomicInteger(); volatile long ultimaMudanca; private volatile long gestoDe, gestoAte, tocado, tudoAte; private volatile boolean sombra; private volatile long lerAte; volatile long levou; private final AtomicInteger focos = new AtomicInteger(); private volatile int focosAntes; private final Handler h = new Handler(Looper.getMainLooper()); private final Executor fotos = Executors.newFixedThreadPool(3);
 
-    @Override protected void onServiceConnected() { eu = this; Sessao s = Sessao.eu; if (s != null) s.aoLigar(); else if (Guarda.ligaSozinho(this)) h.postDelayed(() -> { if (Sessao.eu == null) Guarda.acesso(this, false); }, 4000); }
+    @Override protected void onServiceConnected() { eu = this; Sessao s = Sessao.eu; if (s != null) s.aoLigar(); else if (Guarda.ligaSozinho(this)) h.postDelayed(larga, 4000); }
+    static volatile long adiado;      // o nome começou a ser dito de novo agora: desligar neste instante fecharia o Rasante na cara de quem o chama
+    private final Runnable larga = new Runnable() { @Override public void run() { if (Sessao.eu != null) return; long falta = adiado + 4000 - SystemClock.uptimeMillis(); if (falta > 0) h.postDelayed(this, falta); else Guarda.acesso(Piloto.this, false); } };
     @Override public boolean onUnbind(Intent i) { eu = null; Sessao s = Sessao.eu; if (s != null) s.aoDesligar(); return false; }
     @Override public void onInterrupt() {}
     @Override public android.accessibilityservice.InputMethod onCreateInputMethod() { return new android.accessibilityservice.InputMethod(this) { @Override public void onStartInput(android.view.inputmethod.EditorInfo e, boolean r) { super.onStartInput(e, r); ligadoEm = SystemClock.uptimeMillis(); ligacaoVelha = false; } }; }

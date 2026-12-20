@@ -330,5 +330,33 @@ class Instrucoes(unittest.TestCase):
         self.assertEqual([ce.ler_linha(x) for x in ("senha", "senha ", "Senha LOGIN")], [{"acao": "senha"}] * 3)
 
 
+
+@unittest.skipUnless(sys.platform == "win32", "só no Windows")
+class JanelaDoPin(unittest.TestCase):
+    """A pergunta do Windows abria atrás do painel: quem tocava no olhinho não via nada (19/12/2026)."""
+    def setUp(self):
+        from rasante import confere, telas_windows as tw
+        self.k, self.tw = confere, tw; guardado = confere._chama, confere._janela, tw.para_frente, tw.u32
+        self.addCleanup(lambda: (setattr(confere, "_chama", guardado[0]), setattr(confere, "_janela", guardado[1]), setattr(tw, "para_frente", guardado[2]), setattr(tw, "u32", guardado[3])))
+
+    def test_vem_para_a_frente_uma_vez_so(self):
+        voltas, puxou, frente = [0], [], [7]
+        def chama(obj, n, *a):
+            if n == 7: voltas[0] += 1; a[0]._obj.value = 0 if voltas[0] < 9 else 1
+            elif n == 8: a[0]._obj.value = 0
+            return 0
+        self.k._chama = chama; self.k._janela = lambda: 55 if voltas[0] >= 3 else 0; self.tw.u32 = type("U", (), {"GetForegroundWindow": lambda s: frente[0]})()
+        def para_frente(h): puxou.append((voltas[0], h)); return len(puxou) > 1      # a primeira vez o Windows pode negar
+        self.tw.para_frente = para_frente
+        self.assertEqual(self.k._espera(1, 5, lambda: self.k._trazer(0)), 0); self.assertEqual(puxou, [(3, 55), (4, 55)], "insiste até vir, e depois não puxa de volta quem mudou de janela")
+
+    def test_a_que_ja_esta_na_frente_e_a_velha_ficam_quietas(self):
+        puxou = []; self.tw.para_frente = lambda h: puxou.append(h) or True; self.tw.u32 = type("U", (), {"GetForegroundWindow": lambda s: 55})()
+        self.k._janela = lambda: 55; self.assertTrue(self.k._trazer(0)); self.k._janela = lambda: 44; self.assertFalse(self.k._trazer(44)); self.k._janela = lambda: 0; self.assertFalse(self.k._trazer(0)); self.assertEqual(puxou, [])
+
+    def test_procura_de_verdade_sem_nenhuma_aberta(self):
+        self.assertEqual(self.k._janela(), 0)
+
+
 if __name__ == "__main__":
     unittest.main()
