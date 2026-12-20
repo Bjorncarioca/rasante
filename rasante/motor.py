@@ -532,7 +532,12 @@ class Motor:
     def _dizer(self, texto, sempre=True):
         """Fala, se ela ligou as respostas faladas. `sempre=False`: aviso miúdo, só para quem usa sem olhar para a tela."""
         if texto and self.cfg.get("falar") and (sempre or self.cfg.get("acessivel")):
+            if self._no_meio():
+                self.guardado = texto; return
             self.boca.dizer(texto)
+
+    guardado = ""                                             # o que ele ia dizer em voz alta com ela no meio da frase: sai quando ela acabar
+    _no_meio = lambda self: bool(getattr(getattr(self, "ouvido", None), "no_meio", bool)())
 
     def _responder(self, texto, **k):
         self.canal.enviar("responder", texto=texto, **k); self._dizer(texto)
@@ -1004,6 +1009,8 @@ class Motor:
 
     def _falas(self):
         n = []
+        if self.guardado and not self._no_meio():
+            t, self.guardado = self.guardado, ""; self.boca.dizer(t)
         while not self.digitadas.empty():
             n.append((self.digitadas.get(), True))
         n += self.ouvido.falas() if self.ouvido else []
@@ -1108,6 +1115,15 @@ class Motor:
     def _fim_mcp(self):
         self.mandado = None; self.canal.enviar("recado", texto="", fica=False)
 
+    def _adianta(self):
+        """Pode fazer a primeira ordem da frase enquanto ela diz a segunda? Com uma pergunta na tela, num fluxo, num roteiro, no modo professor ou com a caixa de digitar aberta, não: ali a frase inteira é que vale."""
+        v = self.voo; return bool(self.cfg.get("enquanto_fala", True) and v and not (v.confirmar or v.aberta or v.professor or v.missao or self.corrida or self.digitando or self.segredo or self._e_nome()))
+
+    def _e_nome(self):
+        """O que ela disse até aqui pode ser o nome de uma rotina ou de um fluxo («abre a loja e confere os pedidos»)? Então espera: é um pedido só."""
+        pal = lambda t: " ".join(re.findall(r"[a-z0-9]+", travas.liso(t))); t = pal(self.ouvido.parcial()) if self.ouvido else ""
+        return bool(t) and any(pal(n).startswith(t) for n in (*(self.rotinas or ()), *(x.get("frase") or "" for x in self.cfg.get("fluxos") or ())))
+
     def _chamou_fluxo(self, fala):
         """«Resumo da manhã»: é o nome que ela deu a um fluxo? Quem tem o desenho dele é a casca."""
         l = {" ".join(re.findall(r"[a-z0-9]+", travas.liso(x.get("frase")))): str(x.get("id")) for x in self.cfg.get("fluxos") or () if x.get("frase")}; i = l and reflexos.rotina(fala, l)
@@ -1163,7 +1179,7 @@ class Motor:
         from .ouvidos import Ouvido
         from .telas_windows import TelaWindows
         from .voo import Voo
-        self.cancelar.clear(); self.abriu = []; self.ultima = time.time(); e, minha = self.canal.enviar, self.vez
+        self.cancelar.clear(); self.abriu, self.guardado = [], ""; self.ultima = time.time(); e, minha = self.canal.enviar, self.vez
         aquece = threading.Thread(target=self._ia, daemon=True); aquece.start()
         try:
             self.tela = TelaWindows(self._mostrar, self.cfg.get("velocidade", 1), self._minha_janela, lambda: self.cfg.get("janela_pid"), lambda: self.cfg.get("janela") if self.cfg.get("gravar") else 0); self.tela.sem_mouse, self.tela.privado = self.cfg.get("sem_mouse", True), bool(self.cfg.get("privado"))      # «Trabalhar sem mexer no meu mouse» e «Modo privado», do painel
@@ -1172,7 +1188,7 @@ class Motor:
 
         try:
             try:
-                mic = self._mic(); self.ouvido = Ouvido(mic, dele=lambda: getattr(mic, "limpo", False) and self.boca.falando(), calar=self._ela_falou, certo=self._certo, eco=self.boca.repete, ao_medir=lambda m: e("voz", **m), ao_ouvir=self._ouviu, ao_comecar=self._comecou, conhecidos=self._conhecidos, vale=self._vale, ao_respirar=lambda: self.tela and self.tela.antecipar(), gente=vozes.Gente, outra=self._outra(), **({"nota": d.nota, "recorte": d.recorte} if (d := self._quem()) else {}), calado=lambda: self._ditando() or self.boca.falando() and not getattr(mic, "limpo", False), por_cima=fala.PorCima(d.nota, vozes.Gente(), self.boca.calar) if (d := self._quem()) else None, ao_barrar=self._barrou, decisivo=lambda: bool(self.voo and (self.voo.confirmar or self.voo.aberta))); self.ouvido.iniciar()
+                mic = self._mic(); self.ouvido = Ouvido(mic, dele=lambda: getattr(mic, "limpo", False) and self.boca.falando(), calar=self._ela_falou, certo=self._certo, eco=self.boca.repete, ao_medir=lambda m: e("voz", **m), ao_ouvir=self._ouviu, ao_comecar=self._comecou, conhecidos=self._conhecidos, vale=self._vale, ao_respirar=lambda: self.tela and self.tela.antecipar(), gente=vozes.Gente, outra=self._outra(), **({"nota": d.nota, "recorte": d.recorte} if (d := self._quem()) else {}), calado=lambda: self._ditando() or self.boca.falando() and not getattr(mic, "limpo", False), por_cima=fala.PorCima(d.nota, vozes.Gente(), self.boca.calar) if (d := self._quem()) else None, ao_barrar=self._barrou, decisivo=lambda: bool(self.voo and (self.voo.confirmar or self.voo.aberta)), adianta=self._adianta); self.ouvido.iniciar()
             except OSError as x:
                 if self.ouvido:
                     self.ouvido.fechar(); self.ouvido = None

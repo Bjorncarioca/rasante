@@ -3,7 +3,7 @@ import os, re, subprocess, sys, threading
 from pathlib import Path
 from urllib.parse import parse_qsl, quote_plus
 from .abertos import alvo_do_atalho
-from .travas import COMUNS, SENSIVEIS, liso
+from .travas import COMUNS, SENSIVEIS, liso, conferir_clique, tipo
 
 SITES = {"google maps": "https://www.google.com/maps", "maps": "https://www.google.com/maps", "mapa": "https://www.google.com/maps", "mapas": "https://www.google.com/maps", "google": "https://www.google.com", "gmail": "https://mail.google.com", "email": "https://mail.google.com",
          "youtube": "https://www.youtube.com", "google drive": "https://drive.google.com", "drive": "https://drive.google.com", "agenda": "https://calendar.google.com", "google agenda": "https://calendar.google.com", "calendario": "https://calendar.google.com",
@@ -115,17 +115,39 @@ TECLA = re.compile(PEDE + r"(?:aperta|aperte|apertar|pressiona|tecla|da|de)(?: (
 DIGITAR = re.compile(PEDE + r"(?:digita|digite|digitar) (.+)")
 
 
+VAZIAS = set("a o as os da de do das dos dela dele delas deles no na nos nas em um uma ao e".split())
+ABRE_O_QUE_DIZ = set("abrir ver ir mostrar acessar entrar visualizar exibir detalhes".split())
+
+
+FAZ_OUTRA = re.compile(r"cancel(?:a|ar|e)?|exclu(?:i|ir|a)|apag(?:a|ar|ue)|delet(?:a|ar|e)|remov(?:e|er|a)|arquiv(?:ar|e)|archive|bloque(?:ar|ia|ie)|block|desativ(?:a|ar|e)|disable|duplicar?|encerr(?:a|ar|e)|estorn(?:a|ar|e)|refund|recus(?:a|ar|e)|rejeit(?:a|ar|e)|reject|decline|reprov(?:a|ar|e)|edit(?:ar|e)?|denunci(?:ar|e)|report|ocultar?|hide")
+INFINITIVO = re.compile(r"\w{2,}[aei]r")
+
+
+def _faz_outra(d, p):
+    """O botão começa com um verbo que ela não disse («Cancelar pedido 123» para «abre o pedido 123»)?"""
+    return p[0] not in d and bool(FAZ_OUTRA.fullmatch(p[0]))
+
+
+def _cabe(d, p):
+    """«o pedido da Bia» é o «Abrir pedido de Bia»: as palavras que dizem algo estão todas lá, na mesma ordem («Cliente sem nota» não é «a nota do cliente»). «Baixar pedido de Bia», não: o botão faz uma coisa que ela não disse."""
+    c, resto = [w for w in d if w not in VAZIAS], iter(p)
+    return len(c) > 1 and all(w in resto for w in c) and not _faz_outra(d, p) and (p[0] in d or p[0] in ABRE_O_QUE_DIZ or not INFINITIVO.fullmatch(p[0]))
+
+
 def escolher(dito, nomes):
     """O que ela chamou pelo nome, entre o que está na tela. `nomes` = [(nome, x, y, largura, altura)]. Só quando não há dúvida: um nome igual, ou um só que tenha todas as palavras ditas."""
     pal = lambda t: re.findall(r"[a-z0-9]+", liso(t)); d = pal(dito)
     if not d or len("".join(d)) < 2:
         return None
     igual = [n for n in nomes if pal(n[0]) == d]
-    cabe = igual or [n for n in nomes if len(n[0]) <= 60 and (p := pal(n[0])) and (p[:len(d)] == d or len(d) > 1 and set(d) <= set(p))]
+    cabe = igual or [n for n in nomes if len(n[0]) <= 60 and (p := pal(n[0])) and (p[:len(d)] == d or len(d) > 1 and set(d) <= set(p) and not _faz_outra(d, p))]
+    solto = not cabe; cabe = cabe or [n for n in nomes if len(n[0]) <= 60 and (p := pal(n[0])) and _cabe(d, p)]
     fora = []                                                  # um dentro do outro (o texto dentro do botão) é o mesmo alvo: vale o menor
     for n in sorted(cabe, key=lambda n: n[3] * n[4]):
         if not any(n[1] <= m[1] and n[2] <= m[2] and n[1] + n[3] >= m[1] + m[3] and n[2] + n[4] >= m[2] + m[4] for m in fora):
             fora.append(n)
+    if solto and len(fora) == 1 and any(INFINITIVO.fullmatch(w) and w not in d for w in pal(fora[0][0])[1:]):      # «Pedido de Bia · Cancelar», ou o sobrenome de alguém («Bia Alencar»): conta como dúvida, e não some da conta. Sumindo, «o pedido da Ana» abria o da outra Ana
+        return None
     return fora[0] if len(fora) == 1 else None
 
 
@@ -258,7 +280,7 @@ def um(parte, programas, contexto="", navegador=False, visivel=lambda dito: None
         mostra = re.match(PEDE + r"(?:mostra|mostre|acha|ache|encontra)", f)      # «mostra os clientes» é da tela, não da internet
         if q and onde in BUSCAS and not (mostra and not (m.group(2) or m.group(4) or contexto == "maps")):
             return {"abrir": BUSCAS[onde] + quote_plus(q), "nome": f"{q} no {onde.title()}"}, onde
-        return None
+        return ({"clicar": a, "nome": a[0]}, "") if mostra and (a := _pelo_verbo(sem, visivel)) else None
     if m := ABRIR.fullmatch(f):
         alvo = PARA_FRENTE.sub("", EM_NOVA.sub("", JA_ABERTO.sub("", re.sub(r" (?:por favor|para mim|pra mim|agora|ai|de novo)$", "", m.group(1)).strip())).strip())
         if alvo in ("navegador", "internet", "browser"):
@@ -279,6 +301,36 @@ def um(parte, programas, contexto="", navegador=False, visivel=lambda dito: None
         fecha = m.group(1).startswith("fech")                  # «fecha as rotas» é o botão «Fechar rotas», nunca o «Rotas»
         if a := visivel(("fechar " if fecha else "") + m.group(2)):
             return {"clicar": a, "nome": a[0]}, ""
+    if a := _pelo_verbo(sem, visivel):
+        return {"clicar": a, "nome": a[0]}, ""
+    return None
+
+
+MOSTRA = re.compile(r"(?:mostra|mostre|mostrar|ve|veja|ver|quero ver|me mostra) (.+)")
+
+
+def _pelo_verbo(sem, visivel):
+    """O botão que é a própria ordem. O que não tem volta (excluir, enviar, pagar) fica com a IA, que olha a tela antes."""
+    a = _botao_da_ordem(sem, visivel); ve = a and re.match(r"(?:ver|abrir|mostrar)\b", liso(a[0]))
+    return a if a and not conferir_clique(a[0], "") and (ve or MOSTRA.fullmatch(sem) or not tipo(a[0]) and not SEM_VOLTA.match(liso(a[0]))) else None
+
+
+SEM_VOLTA = re.compile(r"(?:cancel|estorn|aprov|autoriz|encerr|reset|redefin|recus|rejeit|reprov|aceit|confirm|lig)ar\b")      # nota cancelada, venda estornada, ligação feita: também é com a IA
+
+
+def _botao_da_ordem(sem, visivel):
+    """A ordem é o próprio botão: «desativa o histórico» é o «Desativar histórico», «mostra a nota fiscal dela» é o «Ver nota fiscal». Só com o verbo no nome do botão, e as conferências do clique valem como sempre."""
+    p = re.sub(r" (?:por favor|para mim|pra mim|agora|ai)$", "", sem).split()
+    if len(p) < 2 or len(p) > 7:                              # uma palavra solta («entra», «fecha», «conta») pode ser com outra pessoa, e «Fechar» é também o X da janela
+        return None
+    for v in dict.fromkeys(("ver", "abrir", "mostrar") if MOSTRA.fullmatch(" ".join(p)) else (p[0] + "r", *(p[0][:-1] + f for f in ("ar", "er", "ir"))) if re.fullmatch(r"\w{3,}[aei]", p[0]) else ()):
+        resto = p[2:] if p[:2] == ["quero", "ver"] or p[:2] == ["me", "mostra"] else p[1:]; c = [w for w in resto if w not in VAZIAS]
+        if not c:
+            return None
+        if (a := visivel(" ".join([v, *c]))) and (q := re.findall(r"[a-z0-9]+", liso(a[0]))) and q[0] == v and len(q) <= len(c) + 4 and (len(c) > 1 or [w for w in q[1:] if w not in VAZIAS] == c):      # uma palavra só tem de ser o botão todo: «mostra a Bia» não é o «Abrir pedido de Bia»
+            return a
+        if v == "ver" and len(c) > 1 and (a := visivel(" ".join(c))) and [w for w in re.findall(r"[a-z0-9]+", liso(a[0])) if w not in VAZIAS] == c:      # «mostra os clientes novos» é o «Clientes novos»; com uma palavra só («mostra as rotas»), pode ser outra coisa: é da IA
+            return a
     return None
 
 

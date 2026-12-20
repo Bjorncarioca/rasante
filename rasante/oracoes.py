@@ -1,0 +1,95 @@
+"""Agir enquanto ela fala. «Abre os pedidos, depois abre o da Bia e mostra a nota»: assim que ela começa a segunda ordem, a primeira já pode ser feita. Esperar a frase inteira custava cinco segundos
+numa frase de cinco segundos (medido contra o Skydive em 20/12/2026: ele clicava 1 a 2,4 s depois de ela COMEÇAR a falar).
+Só segue antes da hora o que se desfaz com um «volta»: abrir, entrar, clicar, procurar. Enviar, pagar, apagar, texto ditado, condição («se», «quando») e correção («não, o outro») esperam ela acabar."""
+import re
+from .travas import A_TOA, MANDA, SENSIVEIS, liso
+
+# só sai antes da hora o que COMEÇA com um destes: mostra ou muda de lugar. O resto («faz um pix…», «liga para a Ana», «lembra que eu prefiro…», «o João chegou em casa») espera a frase inteira: uma lista do que é proibido sempre esquece alguma coisa
+SOLTA = re.compile(r"(?:abr(?:e|a|ir)|acess(?:a|e|ar)|entr(?:a|e|ar)|vai|va|vamos|clic(?:a|ar)|clique|apert(?:a|e|ar)|toca|toque|tocar|mostr(?:a|e|ar)|ve|ver|veja|procur(?:a|e|ar)|pesquis(?:a|e|ar)|busca|busque|buscar|ach(?:a|e|ar)|encontr(?:a|e|ar)|volt(?:a|e|ar)|sob(?:e|a)|desc(?:e|a)|rol(?:a|e|ar)|open|go|click|show|find|search|scroll)\b")
+ENFEITE = set("rasante por favor agora entao ai oi ola ok okay ta bom beleza certo isso pronto legal show muito bem tudo olha so la e depois me pode voce vc eu quero queria que".split())      # «Rasante, abre…», «tá bom, abre…»: é uma ordem só, e não a ordem «tá bom»
+NOME = set("conta marca compra troca volta baixa copia cola liga toca muda bota".split())      # também são nomes: «receita e conta corrente», «corta e cola do João»
+DE_VERBO = set("o a os as um uma no na nos nas em para pra pro ao me tudo isso esse essa este esta ele ela ate".split())
+# a ordem que não tem volta, ou que carrega um texto dela: dali em diante, tudo espera
+SEGURA = re.compile(r"\b(?:aprov\w*|autoriz\w*|aceit\w*|finaliz\w*|conclu\w*|estorn\w*|contrat(?:a|e|ar)\b|fech(?:a|e|ar)\b|agend(?:e|ar)\b|reserv(?:e|ar)\b|segu(?:e|ir)\b|curt(?:e|a|ir)\b|inscrev\w*|pergunt\w*|ped(?:e|ir)\b|peca\b|combin\w*|lembr\w*|convid\w*|agradec\w*|inform(?:a|e|ar)\b|envi\w*|mand\w*|apag\w*|exclu\w*|delet\w*|remov\w*|tir[ae]\w*|limp\w*|pag(?:a|ue|ar|o)\b|compr\w*|public\w*|post(?:a|e|ar)\b|cancel\w*|confirm\w*|transfer\w*|assin\w*|bloque\w*|desinstal\w*|formata\w*|desativ\w*|deslig\w*|sai(?:r)?\b|encerr\w*"
+                    r"|escrev\w*|digit\w*|respond\w*|anot\w*|coment\w*|fala(?:r)? (?:para|pra|com|que)|diz(?:er)? (?:para|pra|que)|diga|avis[ae]\w*|cri(?:a|e|ar)\b|ger(?:a|e|ar)\b|preench\w*|cadastr\w*|coloc\w*|troc\w*|mud(?:a|e|ar)\b|alter\w*|renome\w*|salv\w*|grav\w*)")
+ESPERA = re.compile(r"\b(?:nao|nunca|mas|sem|apos|depois (?:de|que)|if|when|not|wait|sorry|actually|se|caso|quando|enquanto|antes|ate que|assim que|toda vez|sempre|amanha|mais tarde|daqui a|as \d|alias|quer dizer|ou melhor|desculpa|minto|errei|espera|calma)\b")
+BUSCA = re.compile(r"(?:pesquis|procur|busc|toc|ach|encontr)\w*"); ABRE = re.compile(r"(?:abr|acess|entr|vai|vamos)\w*")
+LIGA = re.compile(r"^[\W_]*(?:(?:e|depois|a[ií]|ent[aã]o|and|then)\b[\W_]*)+", re.I)
+MIUDAS = set("a o as os um uma de da do das dos no na nos nas em e ai me depois entao".split())
+_pal = lambda t: re.findall(r"\w+", liso(t))
+_limpa = lambda t: re.sub(rf"^(?:(?:{'|'.join(ENFEITE)})\b\W*)+", "", liso(t))
+_sem_volta = lambda t: bool(SEGURA.search(t) or any(r.search(t) for par in SENSIVEIS for r in par))
+
+
+class Emenda(str):
+    """O que continua uma frase de que já se entregou uma parte: ela disse isto sem ver a tela nova, e não é resposta a pergunta nenhuma."""
+
+
+def _igual(a, b):
+    """É a mesma ordem? Um «s» a mais não muda nada; «Bia» e «Lia», «15» e «50», sim: a transcrição final acertou, e o que se abriu antes era outro."""
+    a, b = ([w for w in _pal(x) if w not in MIUDAS] for x in (a, b))
+    return len(a) == len(b) and all(x.rstrip("s") == y.rstrip("s") or not i and x[:3] == y[:3] for i, (x, y) in enumerate(zip(a, b)))
+
+
+def partes(texto):
+    """A frase partida onde começa outra ordem: «abre os pedidos, depois abre o da Bia» são duas. Devolve [(onde começa, onde acaba, o texto)], com as palavras e a pontuação dela."""
+    pal = [(m.start(), m.end(), liso(m[0]) if m[0].lower() != "é" else "é") for m in re.finditer(r"\w+", texto)]; cortes = [0] if pal else []
+    for i in range(1, len(pal)):
+        if pal[i][2] in MANDA and not (pal[i][2] in NOME and (i + 1 == len(pal) or pal[i + 1][2] not in DE_VERBO)):
+            j = i
+            while j > 0 and pal[j - 1][2] in ("e", "depois", "ai", "entao", "and", "then", "me"):
+                j -= 1
+            if j > cortes[-1] and (j < i or re.search(r"[,.;]", texto[pal[j - 1][1]:pal[j][0]])):      # só corta numa ligação ou numa vírgula: «quero abrir» e «botão salvar» não são duas ordens
+                antes = [w for *_, w in pal[cortes[-1]:j]]
+                if not (all(w in ENFEITE for w in antes) or A_TOA.fullmatch(" ".join(antes))):      # «vai lá e clica»: um passo só
+                    cortes.append(j)
+    return [(pal[c][0], f, LIGA.sub("", texto[pal[c][0]:f]).strip(" ,.;")) for c, f in zip(cortes, [pal[c - 1][1] for c in cortes[1:]] + [len(texto)])]
+
+
+def adiantaveis(texto):
+    """As ordens que ela já acabou de dizer nesta frase ainda aberta, na ordem, até a primeira que tem de esperar: [(quantas partes, a ordem)]. A última parte nunca entra: ela pode não ter acabado."""
+    if re.match(r"\W*(?:se|quando|caso|antes|assim que)\b", liso(texto)):
+        return []
+    p, l, i = [x for *_, x in partes(texto)], [], 0
+    while i < len(p) - 1:
+        n = 2 if ABRE.match(_limpa(p[i])) and BUSCA.match(liso(p[i + 1])) else 1      # «abre o YouTube e procura gatos» é um endereço só: as duas vão juntas
+        if i + n >= len(p) or ESPERA.search(liso(p[i + n])) or any(not SOLTA.match(_limpa(x)) or _sem_volta(liso(x)) or ESPERA.search(liso(x)) or len(_pal(x)) < 2 or ":" in x for x in p[i:i + n]):      # a próxima já diz «não, os clientes», «mas antes salva»? Também espera
+            break
+        i += n; l.append((i, " e ".join(p[i - n:i])))
+    return l
+
+
+class Oracoes:
+    """O que desta frase já foi entregue. Um por ouvido; vale para uma frase de cada vez."""
+
+    def __init__(self):
+        self.nova()
+
+    def nova(self):
+        self.dadas, self.vistas = [], []
+
+    def parcial(self, texto, pode=True):
+        """O texto cresceu: as ordens novas que já podem ser feitas. Cada uma só sai quando a transcrição a repete igual, ou quando ela já disse mais duas palavras da próxima: a última palavra ainda muda."""
+        l = adiantaveis(texto) if pode else []; antes, self.vistas = self.vistas, [_pal(x) for _, x in l]; novas = []
+        if self.dadas and self._ate(texto)[1] < self.dadas[-1][0]:
+            return []
+        seguinte = len(_pal(partes(texto)[-1][2])) if l else 0
+        for i in range(len(self.dadas), len(l)):
+            if not (i < len(antes) and antes[i] == self.vistas[i] or i < len(l) - 1 or seguinte > 2):
+                break
+            self.dadas.append(l[i]); novas.append(Emenda(l[i][1]) if i else l[i][1])
+        return novas
+
+    def _ate(self, texto):
+        """(as partes da frase, até qual delas é o que já se entregou)."""
+        p, ini = partes(texto), 0
+        for n, dita in self.dadas:
+            if len(p) < n or not _igual(" ".join(x for *_, x in p[ini:n]), dita):
+                break
+            ini = n
+        return p, ini
+
+    def resto(self, texto):
+        """O que falta entregar da frase, com as palavras e a pontuação dela. Se a transcrição final mudou uma ordem já entregue, vai dela em diante: abrir de novo não faz mal, e ficar no pedido da Bia quando ela disse Lia faz."""
+        p, ini = self._ate(texto)
+        return texto if not self.dadas else Emenda(texto if not ini else LIGA.sub("", texto[p[ini][0]:]).strip() if ini < len(p) else "")

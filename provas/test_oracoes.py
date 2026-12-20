@@ -1,0 +1,196 @@
+"""Agir enquanto ela fala (20/12/2026, contra o Skydive): as ordens que já se entregam antes de a frase acabar, o que tem de esperar, e as que saem em fila sem IA."""
+import sys, threading, time, unittest
+from pathlib import Path
+sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
+from rasante import oracoes, reflexos, travas
+from rasante.oracoes import Oracoes
+from rasante.voo import Voo
+from test_base import Falso, Ia
+
+
+def falar(frase, pode=True):
+    """As palavras chegando uma a uma, como a transcrição de quem está falando. ([(com quantas palavras, a ordem)], o resto)."""
+    o, saiu, w = Oracoes(), [], frase.split()
+    for i in range(1, len(w) + 1): saiu += [(i, x) for x in o.parcial(" ".join(w[:i]), pode)]
+    return saiu, o.resto(frase)
+
+
+class Ordens(unittest.TestCase):
+    def test_a_primeira_sai_quando_ela_comeca_a_segunda(self):
+        s, r = falar("abre os pedidos, depois abre o pedido da Bia e mostra a nota fiscal dela"); self.assertEqual(([x for _, x in s], r), (["abre os pedidos", "abre o pedido da Bia"], "mostra a nota fiscal dela")); self.assertLessEqual(s[0][0], 6, "não espera a frase acabar (são 14 palavras)")
+        self.assertEqual(falar("vai em configurações, entra em privacidade e desativa o histórico"), ([(5, "vai em configurações"), (9, "entra em privacidade")], "desativa o histórico"))
+        self.assertEqual(falar("abre o YouTube e procura gatos e clica no primeiro"), ([(9, "abre o YouTube e procura gatos")], "clica no primeiro"), "o site e a busca são um endereço só")
+
+    def test_o_que_tem_de_esperar_ela_acabar(self):
+        for f in ("clica em comprar e confirma", "abre os pedidos, não, abre os clientes", "escreve para a Ana: abre a porta e entra", "se tiver mensagem nova, abre o WhatsApp e responde", "quando chegar o e-mail, abre ele e me avisa", "manda oi para a Ana e abre o Instagram", "apaga o primeiro e abre o segundo",
+                  "cadastra um cliente novo: nome João Silva e salva", "responde que sim e volta", "desativa o histórico e volta", "abre os pedidos quer dizer os clientes e clica no primeiro", "paga o boleto e fecha a aba", "publica o post e abre o perfil"): self.assertEqual(falar(f), ([], f), f)
+        self.assertEqual(falar("abre o Gmail e apaga o e-mail do Carlos e abre o WhatsApp"), ([(6, "abre o Gmail")], "apaga o e-mail do Carlos e abre o WhatsApp"), "o que vem depois do que não tem volta também espera")
+        self.assertEqual(falar("abre os pedidos e clica no primeiro", pode=False), ([], "abre os pedidos e clica no primeiro"))
+
+    def test_nao_e_outra_ordem(self):
+        for f in ("quero abrir o relatório de vendas", "clica no botão salvar", "abre a pasta de compra e venda", "qual é a conta que vence amanhã", "João, Maria e José", "abre o", ""): self.assertEqual(falar(f), ([], f), f)
+
+    def test_a_ultima_palavra_ainda_muda(self):
+        o = Oracoes(); self.assertEqual(o.parcial("abre os pedidos e abre"), [], "ainda pode ser «abre os pedidos e abre-latas»: espera repetir"); self.assertEqual(o.parcial("abre os pedidos e abre o"), ["abre os pedidos"]); self.assertEqual(o.parcial("abre os pedidos e abre o da Bia"), [], "não entrega duas vezes")
+        o = Oracoes(); o.parcial("abre os pedido e abre a"); o.parcial("abre os pedido e abre a Bia"); self.assertEqual(o.resto("Abre os pedidos, e abre a Bia."), "abre a Bia.", "a transcrição final acertou uma letra: continua sendo a mesma ordem")
+        self.assertEqual(o.resto("Fecha tudo e abre a Bia."), "Fecha tudo e abre a Bia.", "mudou o começo: vai inteira"); o.nova(); self.assertEqual(o.resto("abre a Bia"), "abre a Bia")
+
+
+class Site(Falso):
+    """Um site de mentira: cada clique troca a tela, depois de `demora`."""
+    def __init__(self, paginas, demora=0.0):
+        super().__init__(); self.p, self.onde, self.vem, self.demora, self.t = paginas, "/", None, demora, 0.0
+    def _ver(self):
+        if self.vem and time.perf_counter() >= self.t: self.onde, self.vem = self.vem, None
+        return self.p[self.onde]
+    def nomes(self): return [(n, 10, 20 + 60 * i, 200, 40) for i, n in enumerate(self._ver())]
+    def visivel(self, d, adotar=True): return reflexos.escolher(d, self.nomes())
+    def rotulo(self, x, y): return {"texto": next((n[0] for n in self.nomes() if n[2] <= y < n[2] + 40), ""), "senha": False}
+    def reler(self, desde): return True
+    def assentar(self, *a):
+        while self.vem and self.vem in self.p and self.demora < .5: self._ver(); time.sleep(.005)
+        return b""
+    def clicar(self, x, y, v=1): n = self.rotulo(x, y)["texto"]; self.feito.append(n); self.vem, self.t = self._ver().get(n) or self.vem, time.perf_counter() + self.demora
+    def fez_efeito(self, s=0): return True
+
+
+PAGINAS = {"/": {"Pedidos": "/p", "Configurações": "/c"}, "/p": {"Pedidos": "/p", "Configurações": "/c", "Abrir pedido de Ana": "/a", "Abrir pedido de Bia": "/b", "Cancelar pedido de Caio": "/x"}, "/b": {"Ver nota fiscal": "/n", "Voltar": "/p"}, "/n": {"Baixar": "/n"}, "/c": {"Conta": "/o", "Privacidade": "/v"}, "/v": {"Desativar histórico": "/f", "Excluir conta": "/x"}, "/f": {}, "/a": {}, "/x": {}, "/o": {}}
+
+
+class Programas:
+    nomes = {}
+    def achar(self, n): return None
+
+
+class EmFila(unittest.TestCase):
+    def voar(self, *falas, ia=(), demora=.02, **k):
+        t, ia = Site(PAGINAS, demora), Ia(*ia); f, dito = [list(x) for x in falas], []
+        v = Voo(t, ia, lambda: f.pop(0) if f else [], lambda q, d: dito.append((q, d)), reflexo=lambda x, nav: reflexos.ler(x, Programas(), True, t.visivel), clique_em=reflexos.clique_em, **k); v.voar(lambda: not f); self.v, self.dito = v, dito; return t, ia
+
+    def test_a_frase_inteira_sai_sem_ia(self):
+        for fala, fez in (("vai em configurações, entra em privacidade e desativa o histórico", ["Configurações", "Privacidade", "Desativar histórico"]), ("abre os pedidos, depois abre o pedido da Bia e mostra a nota fiscal dela", ["Pedidos", "Abrir pedido de Bia", "Ver nota fiscal"])):
+            t, ia = self.voar([(fala, True)]); self.assertEqual((t.feito, ia.ouviu), (fez, []), fala)
+
+    def test_entregue_aos_pedacos_enquanto_ela_fala(self):
+        t, ia = self.voar([("abre os pedidos", False)], [], [("abre o pedido da Bia", False)], [], [("mostra a nota fiscal dela", True)]); self.assertEqual((t.feito, ia.ouviu), (["Pedidos", "Abrir pedido de Bia", "Ver nota fiscal"], []))
+
+    def test_a_ia_so_faz_o_que_o_botao_nao_diz(self):
+        t, ia = self.voar([("abre os pedidos e me fala quantos são", True)], ia=[{"acao": "pronto", "diz": "São três."}]); self.assertEqual(t.feito, ["Pedidos"]); self.assertEqual(len(ia.ouviu), 1); self.assertIn("cliquei em «Pedidos»", ia.ouviu[0]); self.assertTrue(ia.ouviu[0].split("Ela disse até agora")[1].split("\n")[0].endswith("me fala quantos são"), "a IA só recebe o que falta")
+
+    def test_o_que_o_botao_faz_a_mais_nao_se_aperta(self):
+        t, ia = self.voar([("abre os pedidos e abre o pedido do Caio", True)], ia=[{"acao": "pronto", "diz": "Não achei."}]); self.assertEqual(t.feito, ["Pedidos"], "«Cancelar pedido de Caio» não é abrir")
+        t, ia = self.voar([("vai em configurações, entra em privacidade e exclui a conta", True)]); self.assertEqual((t.feito, len(ia.ouviu)), (["Configurações", "Privacidade"], 1), "o que não tem volta é com a IA, que olha a tela antes")
+
+    def test_pagina_lenta_nao_aperta_o_botao_da_tela_velha(self):
+        t = Site({"/": {"Pedidos": "/p", "Conta": "/x"}, "/p": {"Pedidos": "/p", "Conta": "/o"}, "/x": {}, "/o": {}}, 5); ia = Ia({"acao": "pronto", "diz": "ok"}); f = [[("abre os pedidos e abre a conta", True)]]
+        Voo(t, ia, lambda: f.pop(0) if f else [], reflexo=lambda x, nav: reflexos.ler(x, Programas(), True, t.visivel), clique_em=reflexos.clique_em).voar(lambda: not f); self.assertEqual(t.feito, ["Pedidos"], "«Conta» é a da tela de antes: quem olha é a IA"); self.assertEqual(len(ia.ouviu), 1)
+
+    def test_a_ia_sabe_que_a_ordem_esta_inteira(self):
+        fala = [True]; t, ia = self.voar([("abre o relatório de vendas", False)], ia=[{"acao": "pronto", "diz": ""}], falando=lambda: fala and (fala.pop() if len(fala) > 9 else True)); self.assertIn("esta ordem já está completa", ia.ouviu[0]); self.assertNotIn("(ainda falando)", ia.ouviu[0])
+
+
+class NoOuvido(unittest.TestCase):
+    def ouvir(self, textos, fim, **k):
+        from rasante import ouvidos as o; antes = o.Fala.carregar, o.Fala.escrever; self.addCleanup(lambda: (setattr(o.Fala, "carregar", antes[0]), setattr(o.Fala, "escrever", antes[1]))); o.Fala.carregar = classmethod(lambda c: None); o.Fala.escrever = classmethod(lambda c, p: p if isinstance(p, str) else "")
+        class T(str): pass
+        x = o.Ouvido(type("F", (), {"iniciar": lambda s: None, "encerrar": lambda s: None, "ler": lambda s: time.sleep(.01)})(), **k); x._acertar = lambda t: t; saiu = []
+        th = threading.Thread(target=x._escrever, daemon=True); th.start(); x.frase = 1
+        for t in textos: x.pedidos.put(("parcial", t, time.perf_counter())); time.sleep(.03); saiu += x.falas()
+        meio = list(saiu); x._fecha = True; x.pedidos.put(("fecha", fim, time.perf_counter(), 1)); x.corte.pausa = 0; time.sleep(.08); saiu = x.falas(); x.encerrar.set(); th.join(1); return meio, saiu
+
+    P = ["abre os", "abre os pedidos e", "abre os pedidos e abre o", "abre os pedidos e abre o da Bia"]
+    def test_entrega_no_meio_e_o_resto_no_fim(self):
+        self.assertEqual(self.ouvir(self.P, "Abre os pedidos e abre o da Bia.", adianta=lambda: True), ([("abre os pedidos", False)], [("abre o da Bia.", True)])); self.assertEqual(self.ouvir(self.P, "Abre os pedidos e abre o da Bia."), ([], [("Abre os pedidos e abre o da Bia.", True)]), "desligado, é como sempre foi")
+
+    def test_com_voz_cadastrada_so_se_ja_se_sabe_que_e_ela(self):
+        self.assertEqual(self.ouvir(self.P, "Abre os pedidos e abre o da Bia.", adianta=lambda: True, outra=lambda p, e: False), ([], [("Abre os pedidos e abre o da Bia.", True)]))
+
+
+Emenda = getattr(oracoes, "Emenda", str)
+
+
+class Revisao(unittest.TestCase):
+    """O que a revisão de 20/12/2026 achou: cada uma falhava."""
+    voar = EmFila.voar
+
+    def test_so_sai_antes_o_que_so_mostra(self):
+        for f in ("faz um pix para a Ana e abre o Gmail", "faz o pagamento e abre o Gmail", "esvazia a lixeira e abre o Gmail", "finaliza o pedido e abre o próximo", "ativa a campanha e abre o gerenciador", "compartilha a tela e abre o Meet", "liga pra Ana e abre a agenda", "fecha a aba e abre o Gmail", "clica em finalizar compra e abre o Gmail",
+                  "lembra que eu prefiro o Chrome e abre os links nele", "a partir de agora, abre o Gmail e mostra só os não lidos", "bom dia, abre o Gmail e abre a agenda", "o João chegou em casa e vai na loja amanhã", "eu fui no mercado, compra pão pra mim", "fecha a porta e volta aqui",
+                  "abre o WhatsApp e pede pra Ana, abre a loja mais cedo", "abre o site, mas salva antes", "abre os pedidos, abre não, os clientes", "abre a pasta corta e cola do João", "abre o perfil da empresa, marca Nike do Brasil"): self.assertEqual(falar(f), ([], f), f)
+
+    def test_chamar_pelo_nome_nao_atrasa_e_o_verbo_ser_nao_some(self):
+        s, r = falar("Rasante, abre os pedidos, depois abre o da Bia e mostra a nota"); self.assertEqual(([x for _, x in s], r), (["Rasante, abre os pedidos", "abre o da Bia"], "mostra a nota")); self.assertEqual([x for _, x in falar("tá bom, abre os pedidos e abre o da Bia")[0]], ["tá bom, abre os pedidos"]); self.assertEqual([x for _, x in falar("quero que você abra os pedidos e mostra o da Bia")[0]], ["quero que você abra os pedidos"])
+        s, r = falar("abre o Uber e vê quanto é, depois abre o 99 agora"); self.assertEqual(([x for _, x in s], r), (["abre o Uber e vê quanto é"], "abre o 99 agora"), "«é» não é «e»")
+
+    def test_a_transcricao_final_trocou_o_nome(self):
+        for antes, fim, falta in (("abre o pedido da Bia e mostra a nota", "Abre o pedido da Lia e mostra a nota.", "Abre o pedido da Lia e mostra a nota."), ("abre o pedido 15 e mostra a nota", "Abre o pedido 50 e mostra a nota.", "Abre o pedido 50 e mostra a nota."),
+                                  ("abre os pedidos, abre o da Bia e mostra a nota", "Abre os pedidos, abre o da Lia e mostra a nota.", "abre o da Lia e mostra a nota.")):
+            o = Oracoes(); [o.parcial(" ".join(antes.split()[:i])) for i in range(1, 20)]; self.assertEqual(o.resto(fim), falta); self.assertIsInstance(o.resto(fim), Emenda)
+
+    def test_botao_de_outra_pessoa_ou_de_outra_coisa(self):
+        e = lambda dito, *n: (a := reflexos.escolher(dito, [(x, 10, 20 + 60 * i, 200, 40) for i, x in enumerate(n)])) and a[0]
+        for dito, *n in (("pedido da Ana", "Abrir pedido de Ana Alencar", "Abrir pedido de Ana Costa"), ("pedido da Bia", "Pedido de Bia Xavier", "Pedido de Bia Souza"), ("pedido de Caio", "Cancelar pedido de Caio"), ("pedido 123", "Cancelar pedido 123"), ("pedido da Bia", "Cancela pedido de Bia"), ("pedido da Bia", "Delete pedido Bia"), ("nota do cliente", "Cliente sem nota")): self.assertIsNone(e(dito, *n), (dito, n))
+        self.assertEqual(e("pedido da Bia", "Cancelar pedido de Bia", "Abrir pedido de Bia"), "Abrir pedido de Bia"); self.assertEqual(e("cancelar pedido 123", "Cancelar pedido 123", "Abrir pedido 123"), "Cancelar pedido 123")
+
+    def test_ordem_que_e_o_botao_so_se_da_para_desfazer(self):
+        ler = lambda f, *n: reflexos.ler(f, Programas(), True, lambda d: reflexos.escolher(d, [(x, 10, 20 + 60 * i, 200, 40) for i, x in enumerate(n)]))[0]
+        for f, b in (("aprova o pagamento da Ana", "Aprovar pagamento de Ana"), ("estorna a venda da Ana", "Estornar venda de Ana"), ("cancela a nota fiscal da Bia", "Cancelar nota fiscal de Bia"), ("liga para a Ana", "Ligar para Ana"), ("entra aí", "Entrar"), ("fecha", "Fechar"), ("conta", "Contar")): self.assertEqual(ler(f, b), [], f)
+        for f, b in (("desativa o histórico", "Desativar histórico"), ("mostra o boleto de março", "Ver boleto de março"), ("ativa a conta", "Ativar conta")): self.assertTrue(ler(f, b), f)
+
+    def test_site_lento_nao_aperta_o_botao_da_janela_de_antes(self):
+        abriu = []; antes = dict(PAGINAS); PAGINAS["/"] = {**antes["/"], "Inscrições": "/x"}
+        try: t, ia = self.voar([("abre o YouTube e clica em Inscrições", True)], ia=[{"acao": "pronto", "diz": ""}], abrir=lambda o, *a: abriu.append(o))
+        finally: PAGINAS["/"] = antes["/"]
+        self.assertEqual((len(abriu), t.feito, len(ia.ouviu)), (1, [], 1))
+
+    def test_frase_nova_com_o_menu_no_mesmo_lugar_e_na_hora(self):
+        m = {"Pedidos": "/p", "Clientes": "/c", "Próxima": "/p"}; antes = dict(PAGINAS); PAGINAS.clear(); PAGINAS.update({"/": m, "/p": m, "/c": m})
+        try: t, ia = self.voar([("abre os pedidos", True)], [], [("abre os clientes", True)], [], [("clica em próxima", True)], [], [("clica em próxima", True)])
+        finally: PAGINAS.clear(); PAGINAS.update(antes)
+        self.assertEqual((t.feito, ia.ouviu), (["Pedidos", "Clientes", "Próxima", "Próxima"], []))
+
+    def test_conversa_cortada_no_meio_continua_sendo_conversa(self):
+        antes = dict(PAGINAS["/"]); PAGINAS["/"]["Entrar em contato"] = PAGINAS["/"]["Entrar"] = "/x"; f = [[("abre a porta", False)], [], [(Emenda("entra em contato"), True)]]
+        try: t, ia = self.voar(*f, ia=[{"acao": "ignorar"}, {"acao": "ignorar"}], falando=lambda: True)
+        finally: PAGINAS["/"].clear(); PAGINAS["/"].update(antes)
+        self.assertEqual(t.feito, []); self.assertEqual(len(ia.ouviu), 2); self.assertIn("ignorar", ia.ouviu[0]); self.assertIn("abre a porta e entra em contato", ia.ouviu[1])
+
+    def test_o_resto_da_frase_nao_e_o_sim(self):
+        antes = dict(PAGINAS["/"]); PAGINAS["/"].clear(); PAGINAS["/"]["Publicar"] = "/x"
+        try: t, ia = self.voar([("abre o anúncio da Ana", False)], [], [], [(Emenda("vai em frente"), True)], ia=[{"acao": "clicar", "x": 20, "y": 30, "alvo": "Publicar"}, {"acao": "pronto", "diz": "ok"}], falando=lambda: True)
+        finally: PAGINAS["/"].clear(); PAGINAS["/"].update(antes)
+        self.assertIn("pergunta", [q for q, _ in self.dito]); self.assertEqual(t.feito, [], "ela nem tinha visto a pergunta")
+
+    def test_a_ia_sabe_o_que_ja_se_fez_da_mesma_frase(self):
+        class C(Ia): c = object()
+        t, f, ia = Site(PAGINAS, .02), [[("qual é a capital da França?", True)], [], [], [("abre os pedidos", False)], [], [(Emenda("abre o pedido da Bia"), False)], [], [(Emenda("me fala o telefone dela"), True)]], C({"acao": "pronto", "diz": "Paris"}, {"acao": "pronto", "diz": "3333"})
+        Voo(t, ia, lambda: f.pop(0) if f else [], reflexo=lambda x, nav: reflexos.ler(x, Programas(), True, t.visivel), clique_em=reflexos.clique_em, falando=lambda: bool(f)).voar(lambda: not f); self.assertEqual(t.feito, ["Pedidos", "Abrir pedido de Bia"]); self.assertIn("abre o pedido da Bia", ia.ouviu[-1])
+
+    def test_o_resto_da_frase_nao_entra_no_que_se_aprende(self):
+        aprendeu = []; h = type("H", (), {"lembrar": lambda *a: None, "caminho": lambda *a: None, "esquecer": lambda *a: None, "aprender": lambda s, *a: aprendeu.append(a), "aprender_caminho": lambda *a: None})(); conta = {"acao": "clicar", "x": 20, "y": 90, "alvo": "Configurações"}
+        self.voar([("abre o painel de vendas", False)], [(Emenda("mostra o gráfico do mês"), True)], ia=[[conta, {"acao": "pronto", "diz": ""}], {"acao": "pronto", "diz": "ok"}], falando=lambda: True, habitos=h); self.assertEqual(aprendeu, [("abre o painel de vendas", "", "Configurações")])
+
+    def test_a_aposta_e_o_mesmo_texto_do_pedido(self):
+        n, apostou = [0], []
+        def falas(): n[0] += 1; return {1: [("abre os pedidos", False)], 40: [(Emenda("me fala quantos são"), True)]}.get(n[0], [])
+        t, ia = Site(PAGINAS, .01), Ia({"acao": "pronto", "diz": "três"}); ia.apostar = lambda foto, texto: apostou.append(texto)
+        Voo(t, ia, falas, reflexo=lambda x, nav: reflexos.ler(x, Programas(), True, t.visivel), clique_em=reflexos.clique_em, falando=lambda: n[0] < 40, respiro=lambda: (1.0, "me fala quantos são") if 20 < n[0] < 40 else None).voar(lambda: n[0] > 45)
+        corta = lambda x: x[x.index("Você fez"):] if "Você fez" in x else x[x.index("Ela disse até"):]; self.assertEqual([corta(x) for x in apostou], [corta(ia.ouviu[0])])
+
+
+class NoMotor(unittest.TestCase):
+    def motor(self, **cfg):
+        import queue, types
+        from rasante import motor as mt
+        m = mt.Motor.__new__(mt.Motor); m.cfg, m.digitadas, m.corrida, m.voo, m.estado, m.portaria, m.rotinas, self.disse = {"falar": True, **cfg}, queue.Queue(), None, types.SimpleNamespace(confirmar=None, aberta="", professor=False, missao=None), ("ouvindo", 0), None, {}, []
+        m.boca = types.SimpleNamespace(dizer=self.disse.append); m.ouvido = types.SimpleNamespace(no_meio=lambda: self.meio, falas=list, parcial=lambda: self.parcial); return m
+
+    def test_ele_so_fala_quando_ela_acaba_a_frase(self):
+        m, self.meio = self.motor(), True; m._dizer("Cliquei em Pedidos."); m._falas(); self.assertEqual(self.disse, [], "com a boca falando o ouvido fecha, e o resto da frase dela se perde"); self.meio = False; m._falas(); m._falas(); self.assertEqual(self.disse, ["Cliquei em Pedidos."])
+
+    def test_o_nome_de_um_fluxo_nao_se_parte(self):
+        m, self.parcial = self.motor(fluxos=[{"id": "1", "frase": "Abre a loja e confere os pedidos"}]), "abre a loja e confere os"; self.assertFalse(m._adianta()); self.parcial = "abre a loja e abre os"; self.assertTrue(m._adianta())
+
+
+if __name__ == "__main__":
+    unittest.main()

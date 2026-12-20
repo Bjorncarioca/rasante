@@ -5,6 +5,7 @@ import numpy as np
 from . import travas
 from .comandos import FIXOS, Pontos
 from .medidor import Medidor
+from .oracoes import Oracoes
 from .vozes import aparar
 
 TAXA = 16000
@@ -104,7 +105,7 @@ class Sobressai:
 class Ouvido:
     """`fonte` = `microfone.Microfone` ou `microfone.Arquivo`. `falas()` = frases fechadas [(texto, True)]; `parcial()` = o que ela disse até agora na frase aberta."""
 
-    def __init__(self, fonte, ao_medir=None, ao_ouvir=None, pausa_ms=PAUSA_MS, ao_respirar=lambda: None, ao_comecar=lambda: None, conhecidos=lambda texto: (), vale=lambda texto: True, gente=lambda: None, outra=None, calado=lambda: False, ao_barrar=lambda porque: None, decisivo=lambda: False, nota=None, recorte=lambda pcm: pcm, por_cima=None, dele=lambda: False, calar=lambda: None, certo=lambda t: t, eco=lambda t: False):
+    def __init__(self, fonte, ao_medir=None, ao_ouvir=None, pausa_ms=PAUSA_MS, ao_respirar=lambda: None, ao_comecar=lambda: None, conhecidos=lambda texto: (), vale=lambda texto: True, gente=lambda: None, outra=None, calado=lambda: False, ao_barrar=lambda porque: None, decisivo=lambda: False, nota=None, recorte=lambda pcm: pcm, por_cima=None, dele=lambda: False, calar=lambda: None, certo=lambda t: t, eco=lambda t: False, adianta=lambda: False):
         Fala.carregar()
         self.novo_corte = lambda: Corte(pausa_ms, gente()); self.outra, self.calado, self.ao_barrar, self.mudo, self.decisivo = outra, calado, ao_barrar, False, decisivo; self.por_cima = por_cima      # `decisivo()`: há uma pergunta esperando o sim dela. `outra(pcm, estrito)`: é a voz de outra pessoa? `calado()`: ele está ditando no Transcript
         self.nota, self.dela, self.alheia, self.fora, self.ate, self.manda, self.outros, self.melhor, self.ela = nota, 0, 0, 0, 0, "", -99.0, 0.0, -99.0      # `nota(pcm)`: o quanto a voz é a dela. Frase que se sabe dela, frase que começou com outra pessoa, vezes seguidas em que não era mais ela, até que amostra era, o que a linha do microfone tem de fazer, quando se ouviu outra pessoa
@@ -116,6 +117,7 @@ class Ouvido:
         self.conhecidos = conhecidos                            # texto torto → as frases que ele pode ser; vazio = já se entende
         self.vale = vale                                        # é português, ou é um nome que ela pode ter dito? Barulho que virou «Yeah» não é pedido
         self.morto = False
+        self.adianta, self.oracoes = adianta, Oracoes()         # `adianta()`: pode fazer a primeira ordem da frase enquanto ela diz a segunda?
         self.ao_respirar, self.ao_comecar, self.custo = ao_respirar, ao_comecar, 0.0
         self._respiro = None                                    # (nº, texto): o que ela disse até a respirada de agora; None com ela falando
 
@@ -180,6 +182,10 @@ class Ouvido:
                 self.fora += 1 if nota > .4 * self.melhor else 2; self.manda = "acaba" if self.fora >= 2 else self.manda
             else:
                 self.alheia = frase; self.suspeitas[frase] = True
+
+    def _e_ela(self, frase):
+        """Com a frase ainda aberta, já se sabe que a voz é a dela? Sem cadastro de voz, é. Na dúvida, não se adianta nada: espera-se a frase acabar, como sempre."""
+        return not self.outra or self.dela == frase and not self.suspeitas.get(frase)
 
     def _estranha(self, frase, espera=0.0):
         """A frase é de outra pessoa? Espera um pouco a conferência acabar; sem resposta a tempo, vale como dela."""
@@ -271,9 +277,11 @@ class Ouvido:
                 if q == "respiro" and texto:                   # pode ser o fim: já se resolve a frase torta, em vez de esperar a pausa acabar
                     certa = self._acertar(texto)
                     if self.corte.mudo >= 4 and self._serve(certa, self.frase):
-                        self._respiro = (quando, certa)
+                        self._respiro = (quando, self.oracoes.resto(certa) or certa)
                 if texto and self._serve(texto, self.frase):
                     self.ao_ouvir(texto, False)
+                    for ordem in self.oracoes.parcial(texto, self.adianta() and self._e_ela(self.frase)):
+                        self.calou = time.perf_counter(); self.prontas.put((ordem, False))
                 continue
             self._respiro = None
             if q == "fecha":
@@ -284,12 +292,19 @@ class Ouvido:
                     texto, certa = self.certo(Fala.escrever(pcm)), None
                 texto = certa or self._acertar(texto)
                 if texto := texto and self._serve(texto, *frase, espera=.25, contar=True):
-                    self.tempos.append(time.perf_counter() - quando); self.calou = quando; self.prontas.put(texto); self.ao_ouvir(texto.split(" (pelo som")[0], True)
-            feito, texto, certa, self._parcial = 0, "", None, ""
+                    self.tempos.append(time.perf_counter() - quando); falta = self.oracoes.resto(texto)
+                    if falta:
+                        self.calou = quando; self.prontas.put((falta, True))
+                    self.ao_ouvir(texto.split(" (pelo som")[0], True)
+            feito, texto, certa, self._parcial = 0, "", None, ""; self.oracoes.nova()
 
     def aberta(self):
         """Há uma frase em andamento (ou já fechada e ainda sendo escrita)?"""
         return self.corte.n > 0 or not self.pedidos.empty() or not self.prontas.empty()
+
+    def no_meio(self):
+        """Ela ainda está dizendo a frase de que já se fez uma parte? Falar agora fecharia o ouvido, e o resto da frase se perderia."""
+        return bool(self.oracoes.dadas)
 
     def respiro(self):
         """(quando, texto) se ela acabou de fazer uma pausa curtinha: pode ser o fim da frase, pode não ser."""
@@ -301,7 +316,7 @@ class Ouvido:
     def falas(self):
         out = []
         while not self.prontas.empty():
-            out.append((self.prontas.get(), True))
+            out.append(self.prontas.get())
         return out
 
     def fechar(self):
