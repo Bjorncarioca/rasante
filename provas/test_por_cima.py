@@ -143,6 +143,10 @@ class Autonomia(unittest.TestCase):
     def test_nao_clica_em_mostrar_senha(self):
         X = {"acao": "clicar", "x": 1, "y": 1, "alvo": "Mostrar senha"}; antes = test_base.Voo.senha; test_base.Voo.senha = lambda s: ("", True); self.addCleanup(setattr, test_base.Voo, "senha", antes)
         for fala, feito in (("entra no site", []), ("mostra a senha", ["clique"])): _, t, _ = self.voar(test_base.Ia(X, {"acao": "pronto", "diz": "Fim."}), [[fala]], tela=test_base.Falso("Mostrar senha")); self.assertEqual(t.feito, feito, fala)
+        C = {"acao": "clicar", "x": 1, "y": 1, "alvo": "Copiar a senha de Google, ana@x.com"}      # o botão da nossa aba «Senhas»: sem PIN no Windows, copiar não pergunta nada, e um Ctrl+V levava a senha para a página
+        for fala, feito in (("entra no site", []), ("copia a senha do Google", ["clique"])): _, t, _ = self.voar(test_base.Ia(C, {"acao": "pronto", "diz": "Fim."}), [[fala]], tela=test_base.Falso(C["alvo"])); self.assertEqual(t.feito, feito, fala)
+        for tecla, foco, feito in (("Enter", C["alvo"], False), ("Space", "Mostrar a senha de Google", False), ("Enter", "Entrar", True)):      # e pelo teclado, com o foco no botão
+            f = test_base.Falso("x"); f.botao_em_foco = lambda foco=foco: foco; _, t, _ = self.voar(test_base.Ia({"acao": "tecla", "tecla": tecla}, {"acao": "pronto", "diz": "Fim."}), [["entra no site"]], tela=f); self.assertEqual(bool(t.feito), feito, (tecla, foco))
 
     def test_insistiu_pergunta(self):
         ia = test_base.Ia({"acao": "perguntar", "diz": "Qual das duas?"}, {"acao": "perguntar", "diz": "Qual das duas?"}); q, *_ = self.voar(ia, [["abre a janela"]]); self.assertEqual(q.count("pergunta_aberta"), 1); self.assertEqual(len(ia.ouviu), 2)

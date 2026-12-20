@@ -1,4 +1,4 @@
-"""O caminho do cursor. Dois voos: o RÁPIDO, um rasante que mergulha e nivela em até 0,28 s, para quando ela está esperando a primeira ação; e o CALMO, um deslize com balanço leve, sem pressa, para as etapas seguintes.
+"""O caminho do cursor. Dois voos: o RÁPIDO, um rasante que mergulha e nivela em até 0,28 s, para quando ela está esperando a primeira ação; e o CALMO, um deslize com balanço leve, em até 0,36 s (era 0,85 até 19/12/2026: numa tarefa de dez cliques, cinco segundos só de passeio), para as etapas seguintes.
 Nunca um pulo: até o salto mais curto é um caminho. Só conta; não mexe em nada."""
 import math
 
@@ -6,7 +6,7 @@ import math
 def duracao(x0, y0, x1, y1, velocidade=1.0, calma=False):
     """Segundos do voo. `velocidade` 0,4 (devagar) a 3 (rápido)."""
     d = math.hypot(x1 - x0, y1 - y0)
-    return 0.0 if d < 3 else (min(.85, .20 + .016 * math.sqrt(d)) if calma else min(.28, .06 + .0065 * math.sqrt(d))) / max(.4, min(3.0, velocidade))
+    return 0.0 if d < 3 else (min(.36, .10 + .0075 * math.sqrt(d)) if calma else min(.28, .06 + .0065 * math.sqrt(d))) / max(.4, min(3.0, velocidade))
 
 
 def rota(x0, y0, x1, y1, velocidade=1.0, quadros=120, calma=False):

@@ -1,10 +1,10 @@
 // Rasante: a casca. Abre a camada transparente por cima da tela, liga o motor (Python) e leva as mensagens de um para o outro. Nada sai desta máquina por aqui.
-const { app, BrowserWindow, Tray, Menu, globalShortcut, screen, ipcMain, nativeImage, clipboard, powerMonitor, safeStorage, shell } = require('electron');
+const { app, BrowserWindow, Tray, Menu, globalShortcut, screen, ipcMain, nativeImage, clipboard, powerMonitor, safeStorage, shell, systemPreferences } = require('electron');
 const { spawn } = require('child_process');
 const crypto = require('crypto'), fs = require('fs'), net = require('net'), path = require('path'), agenda = require('./agenda.js'), mac = require('./mac.js'), { MAC } = mac;
 
 const RAIZ = path.resolve(__dirname, '..', '..'), PROVA = process.env.RASANTE_PROVA || '';      // prova: 'camada' (sem motor), 'visivel' (sem motor e a foto enxerga a camada)
-const PADRAO = { atalho: 'Control+Shift+Space', atalho_ver: {}, atalho_provado: '', modelo: 'claude-sonnet-5-5', velocidade: 1, veu: 1, legenda: true, instrucoes: '', sites: '', rotinas: '', microfone: '', dormir_min: 30, pronto: true, gravar: false, chamar: false, so_eu: true, diario: false, passeio: 0, aprender: false, fora: {}, agenda: {}, provedor: 'claude', modelos: {}, esforcos: {}, rapidos: {}, provedores: {}, reservas: [], provados: {}, trocar: true, abertura: true, falar: false, acessivel: false, voz_dele: '', voz_rapidez: 1, chegada: {}, conta: '', sem_mouse: true, notas: '', privado: false, autonomia: false, falar_tudo: false };      // microfone aberto, diário e aprender com o uso, só se a pessoa ligar. `fora`: o que ele aprendeu e ela tirou; `agenda`: a rotina → quando se faz sozinha
+const PADRAO = { atalho: 'Control+Shift+Space', atalho_ver: {}, atalho_provado: '', modelo: 'claude-sonnet-5-5', velocidade: 1, veu: 1, legenda: true, instrucoes: '', sites: '', rotinas: '', microfone: '', dormir_min: 30, pronto: true, gravar: false, chamar: false, so_eu: true, diario: false, passeio: 0, aprender: false, fora: {}, agenda: {}, provedor: 'claude', modelos: {}, esforcos: {}, rapidos: {}, provedores: {}, reservas: [], provados: {}, trocar: true, abertura: true, falar: false, acessivel: false, voz_dele: '', voz_rapidez: 1, chegada: {}, conta: '', sem_mouse: true, notas: '', privado: false, autonomia: false, falar_tudo: false, contas_ia: true };      // microfone aberto, diário e aprender com o uso, só se a pessoa ligar. `fora`: o que ele aprendeu e ela tirou; `agenda`: a rotina → quando se faz sozinha
 let cfg, win, tray, servidor, motor, linha, aberto = false, area = null, solido = false, digitando = false, wcfg, wche;
 
 const arquivo = () => path.join(app.getPath('userData'), 'config.json');
@@ -112,6 +112,7 @@ function soltar(ms) {
 function receber(m) {
   if (m.tipo === 'estado') estadoDele = m.estado; if (m.tipo === 'livre') { cheia = !m.sim; return; } if (m.tipo === 'fluxo') { sozinho.recebeu(m); return; } if (m.tipo === 'quer-fluxo') { if (!sozinho.rodarFluxo(m.id, 'voz')) mostrar({ tipo: 'recado', texto: 'Já estou fazendo um fluxo' }); return; }
   if (m.tipo === 'estado' && m.estado === 'pausado') { voando = 0; clearTimeout(volta); mostrar({ tipo: 'mouse' }); }      // ela pegou o mouse: os botões da camada são dela na hora
+  if (m.tipo === 'cofre') { respondeuCofre(m); return; }
   if (m.tipo === 'esconder') { sumirDaFoto(m.de_vez); return; }
   if (m.tipo === 'escolheu') { const { provedor, modelo, modelos, esforcos, rapidos, reservas } = m.cfg || {}; aplicar({ provedor, modelo, modelos, esforcos, rapidos, reservas }); if (wcfg && !wcfg.isDestroyed()) wcfg.webContents.send('msg', { tipo: 'escolheu' }); return; }      // trocou de IA falando: só estes ajustes, e mais nenhum
   if (m.tipo === 'mic') { if (!PROVA) microfone(m); return; }
@@ -122,7 +123,7 @@ function receber(m) {
   if (['nivel', 'vozes', 'baixando-voz', 'dito', 'cadastro'].includes(m.tipo)) { aosPaineis(m); return; }
   if (m.tipo === 'abrir') { if (sozinho.vivo() && vivo(wcfg) && !wcfg.isMinimized()) { voltaPainel = true; wcfg.minimize(); } abrir(); return; }                   // disseram «Rasante, ativar»
   if (m.tipo === 'diario') { configurar('diario'); return; }
-  if (m.tipo === 'configurar') { configurar(['penas', 'voz', 'ajustes'].includes(m.onde) ? m.onde : 'inicio'); return; }      // «abre o seu painel», «abre as Penas»
+  if (m.tipo === 'configurar') { configurar(['penas', 'voz', 'ajustes', 'senhas'].includes(m.onde) ? m.onde : 'inicio'); return; }      // «abre o seu painel», «abre as Penas»
   if (m.tipo === 'ajuste') { const c = {}; for (const [k, t] of [['falar', 'boolean'], ['privado', 'boolean'], ['notas', 'string']]) if (typeof m.cfg?.[k] === t) c[k] = m.cfg[k]; if (Object.keys(c).length) aplicar(c); if (wcfg && !wcfg.isDestroyed()) wcfg.webContents.send('msg', { tipo: 'ajustado', ...c }); return; }      // «liga a sua voz»
   if (m.tipo === 'posso') { if (m.sim) chegouAHora(m.nome); return; }
   if (m.tipo === 'sem-rotina') { semRotina(m.nome); return; }
@@ -296,6 +297,20 @@ ipcMain.handle('licencas', () => mac.licencas());
 ipcMain.handle('licenca-pedir', (_, q) => mac.pedirLicenca(String(q)));
 ipcMain.handle('provedor-entrar', (_, id) => { const p = CATALOGO.find((x) => x.id === id); if (MAC && p?.entrar) return mac.noTerminal(p.nome, p.entrar); if (p?.entrar) spawn('cmd.exe', ['/d', '/c', `start "${p.nome}" cmd.exe /k ${comandoDeEntrar(p)}`], { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).unref(); return !!p?.entrar; });
 ipcMain.handle('motor', (_, m) => { if (['provedores', 'provar'].includes(m?.tipo)) { if (!linha) return false; mandar({ tipo: m.tipo, ...(Array.isArray(m.quais) ? { quais: m.quais.map(String) } : {}), ...(m.id ? { id: String(m.id) } : {}) }); return true; } if (!DA_VOZ.has(m?.tipo)) return false; if (m.tipo === 'cadastro' && aberto) fechar(); if (JSON.stringify(m).length > 12000) return false; mandarJa(m); return true; });
+// ── a aba «Senhas»: o cofre é do motor. Daqui só vai a pergunta e volta a resposta; com uma senha à vista, o painel sai da foto da IA e das gravações de tela ──
+const perguntas = new Map(); let nPergunta = 0, destapa = null;
+const tapar = (sim) => { clearTimeout(destapa); if (vivo(wcfg)) wcfg.setContentProtection(sim); if (sim) destapa = setTimeout(() => tapar(false), 30000); };
+function respondeuCofre({ tipo, id, ...r }) { const f = perguntas.get(id); perguntas.delete(id); if (f) f(r); else if (vivo(wcfg)) wcfg.webContents.send('msg', { tipo, contas: r.contas }); }      // só a janela da aba
+async function eEla() { try { if (systemPreferences.canPromptTouchID()) await systemPreferences.promptTouchID('mostrar uma senha guardada no Rasante'); return true; } catch { return false; } }      // Mac sem digital cadastrada: não há o que perguntar
+ipcMain.handle('senhas', async (e, faz, x) => {
+  if (!vivo(wcfg) || e.sender !== wcfg.webContents) return { erro: 'Só o painel abre o cofre.' }; if (faz === 'tapar') { tapar(true); return {}; } if (faz === 'esconder') { clearTimeout(destapa); destapa = setTimeout(() => tapar(false), 250); return {}; }      // a senha ainda está no quadro que se vê: só volta para a foto depois de a página se redesenhar
+  if (!['lista', 'guardar', 'tirar', 'ver', 'copiar'].includes(faz)) return { erro: 'Não sei fazer isso.' };
+  const y = {}, id = ++nPergunta, abre = faz === 'ver' || faz === 'copiar'; for (const k of ['lugar', 'login', 'onde', 'era', 'senha']) if (typeof x?.[k] === 'string') y[k] = x[k].slice(0, 500);
+  if (abre && MAC) y.conferido = await eEla(); if (abre && process.platform === 'win32') y.janela = Number(wcfg.getNativeWindowHandle().readBigUInt64LE());
+  const r = await new Promise((f) => { perguntas.set(id, f); setTimeout(() => { if (perguntas.delete(id)) f({ erro: 'O motor não respondeu. Tente de novo.' }); }, abre ? 100000 : 20000); mandarJa({ tipo: 'cofre', id, faz, ...y }); });
+  if (faz === 'copiar' && typeof r.senha === 'string') { const s = r.senha; delete r.senha; clipboard.writeText(s); const limpa = () => { app.off('will-quit', limpa); if (clipboard.readText() === s) clipboard.clear(); }; app.on('will-quit', limpa); setTimeout(limpa, 45000); }      // no Windows quem copia é o motor, que a deixa fora do histórico (Win+V)
+  if (faz === 'lista' && MAC) r.confere = systemPreferences.canPromptTouchID(); if (faz === 'ver' && r.senha) tapar(true); return r;
+});
 const DA_VOZ = new Set(['dizer', 'calar', 'tocou', 'vozes', 'baixar-voz', 'parar-baixa', 'cadastro', 'cadastro-acao', 'opcoes']);
 const lerJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return {}; } };
 ipcMain.handle('resumo-ler', () => lerJson(path.join(PASTA(), 'diario', 'resumo.json')));

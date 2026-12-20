@@ -8,7 +8,7 @@ from pathlib import Path
 from PIL import Image
 from .memoria import Baixados
 from .rota import desenho, resumo, rota
-from .telas import LARGURA_IA, aguardar, assentada, mudou
+from .telas import LARGURA_IA, aguardar, assentada, mudou, trocou
 from .travas import liso, nome
 from .voo import Cancelado, Encerrado, Pausa
 
@@ -477,10 +477,13 @@ class TelaLinux:
         self.area = area; self.larg, self.alt = area[2] - area[0], area[3] - area[1]; self.k = LARGURA_IA / self.larg
 
     def assentar(self, espera_mudar=0.0, maximo=2.5, passo=.06):
-        j, self.antes = assentada(self.quadro, self.antes if espera_mudar else None, espera_mudar, maximo, passo, 0 if maximo else .5); return j
+        j, self.antes = assentada(self.quadro, self.antes if espera_mudar else None, espera_mudar, maximo, passo, 0 if maximo else .5, largar=self.cancelar.is_set); return j
 
     def aguardar(self, minimo=1.0, largar=lambda: False):
         return aguardar(self.quadro, self.antes, minimo, largar)
+
+    def trocou(self, espera=.3):
+        return trocou(self.quadro, self.antes, espera)
 
     def fez_efeito(self, espera=1.2):
         t0 = time.perf_counter()
@@ -489,6 +492,8 @@ class TelaLinux:
         return foi
 
     # ── o que esta prévia não sabe: fica do lado seguro ──
+    sabe_os_nomes = False                                     # «entrar NOME» não tem como achar: não adianta esperar a tela nova
+
     def nomes(self):
         return []
 

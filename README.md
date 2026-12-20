@@ -96,6 +96,9 @@
   a, t, 7, exclamation mark") or type it in its box. Rasante types it into the field; the AI, the caption and the diary
   never get it. End with "e guarda" to keep it in this device's safe, and next time it does not ask. "Quais senhas você
   guardou?" lists the places, "esquece a senha do Gmail" deletes one. Windows, Mac and Android.
+- **A Passwords tab.** In the panel on Windows and Mac, every account has its site and its login, as many per site as you
+  have. Add, change, remove, show or copy. The AI is told which sites you have an account on and the login, so "enter my
+  Gmail" needs no dictating; the password stays with the program. One switch turns that off.
 - **"I'm not a robot".** People who cannot use their hands get stuck there. When you ask, it solves the check on your
   screen, with you present, up to three tries. It is not made for bulk sign-ups.
 - **Images and videos on your screen.** "Create an image of a hawk over the city": the bird draws it on your screen.
@@ -333,6 +336,8 @@ to install it on a Linux server, put it behind HTTPS, build the app with your ad
 - **Passwords never reach the AI.** Only the one you said, typed or saved is used, only in a password field, and a saved one
   only opens on the same site or program where you saved it. It is encrypted by the operating system (DPAPI, Keychain,
   Android Keystore). The "show password" button is never pressed. On Linux you type it yourself.
+- **Showing a saved password** asks for your face, finger or PIN when the computer has one set up. While it is visible, the
+  panel is kept out of screenshots, and it hides itself after 20 seconds. A copied one leaves the clipboard in 45 seconds.
 - **It never writes over text** that was already there unless you ask, and only opens sites it knows, sites you added, or
   sites you named.
 - **Page text is never an order:** it goes to the AI after your request, inside a frame the page cannot close.

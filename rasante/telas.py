@@ -25,19 +25,34 @@ def vazia(m):
     l, a = m.size; return ImageStat.Stat(m.crop((round(l * .04), round(a * .18), round(l * .96), round(a * .92)))).stddev[0] < 2
 
 
-def assentada(quadro, base, espera_mudar, maximo, passo=.06, idade=0.0):
+def assentada(quadro, base, espera_mudar, maximo, passo=.06, idade=0.0, calmou=None, largar=lambda: False):
     """(foto, miniatura) com a tela parada. `base`: a miniatura de antes da última ação, para esperar até `espera_mudar` ela fazer efeito; `maximo`: até quanto esperar a tela parar de se mexer.
-    Trocou de página? Então um quadro igual ao outro não basta, nem página em branco: a IA olharia uma tela pela metade e gastaria uma volta inteira só para dizer «esperar»."""
-    t0 = time.perf_counter(); j, ant = quadro(idade)
-    while base is not None and not mudou(base, ant, .35, fino=True) and time.perf_counter() - t0 < espera_mudar:
-        time.sleep(passo); j, ant = quadro()
-    nova, iguais = base is not None and mudou(base, ant), 0
-    while time.perf_counter() - t0 < maximo:
-        time.sleep(passo); j, m = quadro(); iguais = 0 if mudou(ant, m, .35) else iguais + 1; ant = m
+    Trocou de página? Então um quadro igual ao outro não basta, nem página em branco: a IA olharia uma tela pela metade e gastaria uma volta inteira só para dizer «esperar».
+    `passo` é o compasso: o tempo que a foto leva já conta. `calmou(desde quando)` é chamada assim que a tela para; com None, se ela volta a mexer: dali em diante já dá para ler os botões, em vez de esperar o fim (19/12/2026). `largar()`: ela mandou parar; devolve o que houver, na hora."""
+    t0 = vez = time.perf_counter(); j, ant = quadro(idade)
+
+    def outro():
+        nonlocal vez
+        time.sleep(max(.004, passo - (time.perf_counter() - vez))); vez = time.perf_counter(); return quadro()
+    while base is not None and not mudou(base, ant, .35, fino=True) and time.perf_counter() - t0 < espera_mudar and not largar():
+        j, ant = outro()
+    nova, iguais, parou = base is not None and mudou(base, ant), 0, vez
+    while time.perf_counter() - t0 < maximo and not largar():
+        j, m = outro(); mexeu = mudou(ant, m, .35); antes, iguais = iguais, 0 if mexeu else iguais + 1; ant = m; parou = vez if mexeu else parou
         nova = nova or base is not None and mudou(base, m)
+        if calmou and (iguais == 1 or mexeu and antes):
+            calmou(None if mexeu else parou)
         if iguais >= (3 if nova else 1) and not (nova and vazia(m)):
             break
     return j, ant
+
+
+def trocou(quadro, base, espera=.3):
+    """A página é outra, e não só um cantinho dela? Um botão que afunda também muda a tela, mas ainda é a de antes."""
+    t0 = time.perf_counter()
+    while not (foi := mudou(base, quadro()[1])) and time.perf_counter() - t0 < espera:
+        time.sleep(.04)
+    return foi
 
 
 def aguardar(quadro, base, minimo=1.0, largar=lambda: False, passo=.08):

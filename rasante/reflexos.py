@@ -49,6 +49,7 @@ ESPECIAIS = [(re.compile(PEDE + r"(?:fecha|feche|fechar)(?: (?:tudo|todas|todos|
              (re.compile(PEDE + r"(?:desliga|desligar|desligue|desativa|desativar|desative|sai|sair|saia|tira|tirar|tire|para|chega|sem)(?: (?:do|o|de|da|com o))? modo (?:de )?(?:professor|professora|ensino|aula)"), "professor_desliga", "Saindo do modo professor"),
              (re.compile(PEDE + r"(?:abre|abra|abrir|mostra|mostre|ver)(?: as| minhas| suas| o)? (?:penas|saldo de penas)(?: do rasante)?"), "painel_penas", "Abrindo as Penas"),
              (re.compile(PEDE + r"(?:abre|abra|abrir|mostra|mostre)(?: as| a| suas| tuas)? (?:vozes|opcoes de voz|parte de voz|parte da voz)(?: do rasante| sua| dele)?"), "painel_voz", "Abrindo as vozes"),
+             (re.compile(PEDE + r"(?:abre|abra|abrir|mostra|mostre) (?:as )?(?:minhas |suas )?senhas(?: guardadas| salvas)?(?: do rasante)?"), "painel_senhas", "Abrindo as senhas"),
              (re.compile(PEDE + r"(?:abre|abra|abrir|mostra|mostre)(?: os| as)? (?:seus |suas |teus |tuas )?(?:ajustes|configuracoes|configuracao)(?: do rasante)?"), "painel_ajustes", "Abrindo os ajustes"),
              (re.compile(PEDE + r"(?:abre|abra|abrir|mostra|mostre)(?: o| a)? (?:(?:seu|teu|proprio|seu proprio) (?:aplicativo|app|programa|painel)|(?:aplicativo|app|programa|painel) do rasante|rasante)"), "painel", "Abrindo o meu painel"),
              (re.compile(PEDE + r"(?:copia|copie|copiar)(?: (?:isso|isto|o texto|o resumo|o que voce escreveu|esse texto|esse resumo|para mim|pra mim))*"), "copiar", "Copiando")]

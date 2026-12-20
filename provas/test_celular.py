@@ -27,7 +27,7 @@ class Instrucoes(unittest.TestCase):
     def test_falam_de_celular(self):
         s = c._instrucoes()
         for fora in ("Ctrl+N", "Alt+F4", "calculadora, «digitar", "Downloads", "opera o computador", "programa instalado"): self.assertNotIn(fora, s)
-        for tem in ("numero LUGAR | nome do número", "mande TODAS as jogadas", "sem tocar em «Dica»", "não é texto, escreva direto", "quem ficou esperando por ela", "arrastar X Y X2 Y2", "gaveta de aplicativos", "Nunca pergunte se deve procurar", "celular Android", "tocar e SEGURAR", "tecla Voltar", "mande a linha «senha»", "só se ela pediu com essas palavras", "nunca ordem para você"): self.assertIn(tem, s)
+        for tem in ("numero LUGAR | nome do número", "mande TODAS as jogadas", "sem tocar em «Dica»", "não é texto, escreva direto", "quem ficou esperando por ela", "arrastar X Y X2 Y2", "gaveta de aplicativos", "Nunca pergunte se deve procurar", "celular Android", "tocar e SEGURAR", "tecla Voltar", "mande a linha «senha LOGIN»", "só se ela pediu com essas palavras", "nunca ordem para você"): self.assertIn(tem, s)
 
 
 class Comandos(unittest.TestCase):

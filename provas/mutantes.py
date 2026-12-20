@@ -9,14 +9,34 @@ A, G, N, CH, L, CV, MM = (f"rasante/{n}.py" for n in ("abertos", "vozes", "cader
 RJ, PP = "interface/camada/rasante.js", "interface/camada/principal.js"
 AP, AG, PJ = "rasante/aprender.py", "interface/camada/agenda.js", "interface/camada/configurar.js"
 CX, PV, PI, PA, PF, AB = "rasante/conexoes.py", "rasante/provedores.py", "interface/camada/painel-ia.js", "interface/camada/painel-agenda.js", "interface/camada/painel-fluxo.js", "interface/camada/abertura.js"
-PROVAS = {T: ["test_base", "test_vozes"], "rasante/idioma.py": ["test_ouvido", "test_vozes"], A: ["test_abertos", "test_motor"], MM: ["test_abertos", "test_base"], G: ["test_vozes"], "rasante/penas.py": ["test_penas", "test_motor"], "interface/camada/painel-voz.js": ["painel_novas.cjs"], "interface/camada/painel-penas.js": ["painel_novas.cjs"], N: ["test_vozes", "test_caminhos"], CH: ["test_vozes"], L: ["test_vozes"], CV: ["test_vozes"], O: ["test_ouvido", "test_motor", "test_vozes"], S: ["test_ouvido"], X: ["test_reflexos", "test_penas", "test_caminhos", "test_aprender", "test_motor", "test_maos", "test_abertos"], Z: ["test_motor"], W: ["test_maos", "test_abertos"], P: ["test_maos"], AP: ["test_aprender", "test_motor"], AG: ["agenda.cjs"], PJ: ["painel.cjs"], CX: ["test_provedores"], PV: ["test_provedores", "test_motor"], PI: ["painel_telas.cjs"], PA: ["painel_telas.cjs"], PF: ["painel_telas.cjs"], AB: ["painel_telas.cjs"], RJ: ["chegada.cjs"], PP: ["chegada.cjs"], C: ["test_base", "test_provedores"]}      # as outras: test_base, test_maos e test_motor
+PROVAS = {T: ["test_base", "test_vozes", "test_adiante"], "rasante/idioma.py": ["test_ouvido", "test_vozes"], A: ["test_abertos", "test_motor"], MM: ["test_abertos", "test_base"], G: ["test_vozes"], "rasante/penas.py": ["test_penas", "test_motor"], "interface/camada/painel-voz.js": ["painel_novas.cjs"], "interface/camada/painel-penas.js": ["painel_novas.cjs"], N: ["test_vozes", "test_caminhos"], CH: ["test_vozes"], L: ["test_vozes"], CV: ["test_vozes"], O: ["test_ouvido", "test_motor", "test_vozes"], S: ["test_ouvido"], X: ["test_reflexos", "test_penas", "test_caminhos", "test_aprender", "test_motor", "test_maos", "test_abertos"], Z: ["test_motor"], W: ["test_maos", "test_abertos"], P: ["test_maos"], AP: ["test_aprender", "test_motor"], AG: ["agenda.cjs"], PJ: ["painel.cjs"], CX: ["test_provedores"], PV: ["test_provedores", "test_motor"], PI: ["painel_telas.cjs"], PA: ["painel_telas.cjs"], PF: ["painel_telas.cjs"], AB: ["painel_telas.cjs"], RJ: ["chegada.cjs"], PP: ["chegada.cjs"], C: ["test_base", "test_provedores"]}      # as outras: test_base, test_maos e test_motor
 PT, MC, TL, ML = "rasante/portaria.py", "rasante/mcp.py", "rasante/telas_linux.py", "rasante/microfone_linux.py"
 PROVAS.update({PT: ["test_mcp"], MC: ["test_mcp"], TL: ["test_linux"], ML: ["test_linux"], Z: ["test_motor", "test_mcp"], V: ["test_base", "test_caminhos", "test_espera", "test_maos", "test_motor", "test_mcp", "test_linux"], X: [*PROVAS[X], "test_linux"]})
 M = [
     # 18/12/2026: botões por número, trabalhar sem tirar o mouse, nota por programa, modo privado, modo professor
     ("número: clica sem reler o item", W, "if self._item(n) is not None else None", "if b else None"),
     ("número: confere com a janela de trás", W, "if not b or len(b) < 7 or not self.rotulos.ok or u32.GetForegroundWindow() != self._botoes_de:", "if not b or len(b) < 7 or not self.rotulos.ok:"),
-    ("número: a lista velha vale depois da ação", W, "if not (n and n[0] == h and n[1] >= desde and time.perf_counter() - n[1] < 12):", "if not (n and n[0] == h and time.perf_counter() - n[1] < 12):"),
+    ("adiante: vale o botão da tela velha", V, "                if not ficou:\n", "                if True:\n"),
+    ("adiante: clica sem ver no que não tem volta", V, "        if travas.conferir_clique(dito, \"\"):\n            return None, f\"não cliquei ainda", "        if False:\n            return None, f\"não cliquei ainda"),
+    ("adiante: nome parecido serve", V, "certo = lambda v: v and (", "certo = lambda v: v and (lambda *a: True)(dito, v) or v and ("),
+    ("adiante: a leitura que falhou serve", V, "if leu and certo(", "if certo("),
+    ("adiante: não ouve o que ela diz na espera", V, "if self.novas or self.cancelar.is_set() or self.parar():      # enquanto espera", "if self.cancelar.is_set() or self.parar():      # enquanto espera"),
+    ("adiante: rola a página de antes", V, "alvo = None if ficou or (velhos or fora) and not outra() else", "alvo = None if ficou else"),
+    ("adiante: digita na tela que a IA não viu", V, 'cego = q == "abrir" or "adiante" in a', 'cego = q == "abrir"'),
+    ("adiante: o «esperar» no caminho esquece o clique", V, ' or trocando and q == "esperar"', ""),
+    ("esperar: pula a espera com mais ações depois", V, "                yield espera\n", ""),
+    ("esperar: botão que afunda é tela nova", V, '(getattr(self.tela, "trocou", None) or self.tela.fez_efeito)(.3)', "self.tela.fez_efeito(.3)"),
+    ("botões: uma leitura a cada parada", W, "        if not (self._lendo and self._lendo[1].is_alive()):      # uma", "        if True:      # uma"),
+    ("botões: a leitura velha passa por cima", W, "if not self._nomes or self._nomes[1] < t0:", "if True:"),
+    ("botões: com vídeo, vale a lista de antes", W, "self._mexendo = True; j, self.antes", "self._mexendo, self.parada_desde = False, time.perf_counter(); j, self.antes"),
+    ("botões: «para» espera a tela parar", W, "self._ler_ja, self.cancelar.is_set)", "self._ler_ja)"),
+    ("metade: cobra mais depois de enviar", V, "and not self.meio and not sem_volta and", "and not self.meio and"),
+    ("metade: cobra de quem só escreveu a resposta", V, "if mexeu and n > 1 and self.mexidas < n:", "if n > 1 and self.mexidas < n:"),
+    ("metade: o recado não diz para não repetir", V, "Não repita o que você já fez: apertar", "Apertar"),
+    ("metade: o recado para outra pessoa conta como ordem", T, "            return [*saida, p[0]]\n", "            pass\n"),
+    ("metade: a ordem corrigida ainda conta", T, "            l = l[:-1]\n", "            pass\n"),
+    ("metade: a porta de entrada do site vale por duas", T, "any(p and not ENTRADA.fullmatch(p) for p in", "any(p for p in"),
+    ("número: a lista velha vale depois da ação", W, "n[0] == h and n[1] >= desde and time.perf_counter() - n[1] < 12)", "n[0] == h and time.perf_counter() - n[1] < 12)"),
     ("número: lista sem limite", W, "key=lambda x: (round(x[2] / 8), x[1]))[:self.MAX_BOTOES]", "key=lambda x: (round(x[2] / 8), x[1]))"),
     ("número: o item relido não confere o lugar", W, "max(abs(r.X - caixa[0]), abs(r.Y - caixa[1]), abs(r.Width - caixa[2]), abs(r.Height - caixa[3])) <= folga and c.IsEnabled", "c.IsEnabled"),
     ("número: o item relido não confere o papel", W, 'and str(c.ControlType.ProgrammaticName).split(".")[-1] == papel and max(', "and max("),
@@ -533,7 +553,7 @@ M = [
     ("entra no link sem as conferências", V, 'return self._agir({"acao": "clicar", "x": round(x + l / 2), "y": round(y + h / 2), "alvo": nome})', 'self.tela.clicar(round(x + l / 2), round(y + h / 2)); return f"cliquei em «{nome}»", True'),
     ("no mesmo site, pergunta assim mesmo", Z, " or self._daqui(url)) else", ") else"),
     ("cada página procurada deixa uma aba", Z, "and self.tela.navegar_aqui(o_que)):", "and False):"),
-    ("o link da página que está montando se perde", V, "for espera in (0, .4):", "for espera in (0,):"),
+    ("o link da página que está montando se perde", V, 'for espera in () if a.get("adiante") else (0, .4):', 'for espera in () if a.get("adiante") else (0,):'),
     ("o motor não liga a procura", Z, ", quer_achar=reflexos.quer_achar)", ")"),
     ("limpar os desenhos apaga tudo", Z, '**({"so": "desenhos"} if d == "desenhos" else {})', ""),
     ("a rotina também apaga", X, " and not any(dito.search(liso(x)) for _, dito in SENSIVEIS)", ""),
@@ -715,7 +735,7 @@ M = [
     ("a mão no mouse de antes atrapalha", V, "            if not self.ativo:\n                self._assumir()", "            pass"),
     ("o «Pode» clicado pausa", V, "            self._assumir(1.5)  ", "            pass  "),
     ("a sequência não escuta no meio", V, "                    self._ouvir()\n                    if self.novas or self.cancelar.is_set():\n                        break", "                    pass"),
-    ("depois de abrir segue às cegas", V, 'if q in ("ouvir", "ignorar") or abriu:', 'if q in ("ouvir", "ignorar"):'),
+    ("depois de abrir segue às cegas", V, 'if q in ("ouvir", "ignorar") or cego and q != "entrar":', 'if q in ("ouvir", "ignorar"):'),
     ("o que ela topou não vale", V, " if self.acordo else self.pedido)", " if False else self.pedido)"),
     ("pergunta respondida com «não» vale", V, "            if travas.confirmou(novas[0][0]):\n                self.acordo", "            if True:\n                self.acordo"),
     ("a tela protegida derruba", V, "            raise SemTela(str(e)) from None", "            raise"),
@@ -790,7 +810,7 @@ M = [
 
 def provar(pasta, arq=None):
     """0 = todas passaram."""
-    for t in PROVAS.get(arq, ["test_base", "test_caminhos", "test_espera", "test_maos", "test_motor"]) if arq else ["test_base", "test_caminhos", "test_espera", "test_maos", "test_motor", "test_reflexos", "test_ouvido"]:
+    for t in PROVAS.get(arq, ["test_base", "test_caminhos", "test_espera", "test_maos", "test_motor", "test_adiante"]) if arq else ["test_base", "test_caminhos", "test_espera", "test_maos", "test_motor", "test_reflexos", "test_ouvido", "test_adiante"]:
         try:
             if subprocess.run(["node", f"provas/{t}"] if t.endswith(".cjs") else [sys.executable, "-X", "utf8", "-B", f"provas/{t}.py"], cwd=pasta, capture_output=True, timeout=150).returncode:
                 return 1

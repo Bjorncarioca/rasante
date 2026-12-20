@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('ponte', {
   leitorDeTela: () => ipcRenderer.invoke('leitor-de-tela'),
   ajustesDoMicrofone: () => ipcRenderer.invoke('abrir-som'),
   pedirLicenca: (q) => ipcRenderer.invoke('licenca-pedir', String(q)),
+  senhas: (faz, x) => ipcRenderer.invoke('senhas', String(faz), x),
   pedir: (t, rotina) => ipcRenderer.invoke('pedir', String(t), !!rotina),
   conta: (que, x) => ipcRenderer.invoke('conta', String(que), x),
   penas: (q) => ipcRenderer.invoke('penas', String(q || '')),

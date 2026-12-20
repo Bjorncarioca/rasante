@@ -6,6 +6,57 @@ def liso(t):
     return "".join(c for c in unicodedata.normalize("NFKD", str(t or "")) if not unicodedata.combining(c)).lower()
 
 
+# ── quantas coisas ela pediu ──
+MANDA = set("""abre abra abrir entra entre entrar vai va ir acessa acesse clica clique clicar aperta aperte toca toque mostra mostre mostrar fala fale diz diga conta conte le leia confere confira verifica verifique salva salve salvar grava grave desativa desative ativa ative liga ligue desliga desligue
+apaga apague exclui exclua remove remova tira tire preenche preencha cadastra cadastre escreve escreva digita digite procura procure busca busque pesquisa pesquise baixa baixe manda mande envia envie responde responda fecha feche copia copie cola cole seleciona selecione escolhe escolha marca marque
+desmarca desmarque coloca coloque bota bote poe ponha troca troque muda mude cria crie faz faca exporta exporte imprime imprima compra compre adiciona adicione inclui inclua volta volte rola role arrasta arraste renomeia renomeie move mova filtra filtre ordena ordene resume resuma
+open go click show tell read save delete remove turn fill write type search find download send reply close copy paste select choose check uncheck put change create make export print buy add scroll""".split())
+ENTRE = re.compile(r"[,;.]|\b(?:e|depois|entao|ai|and|then)\b"); ANTES_DA_ORDEM = re.compile(r"^(?:(?:agora|ja|tambem|logo|so|por favor|pode|voce|rasante|me|nele|nela|la|please|also|now)\s+)+")
+QUER_OUVIR = re.compile(r"\bme\s+(?:fala|fale|diz|diga|conta|conte|le|leia|informa|informe)\b|\b(?:fala|fale|diz|diga|le|leia)\s+(?:qual|quais|quanto|quanta|quantos|quantas|quem|quando|onde|se|pra mim|para mim)\b|\btell me\b")
+
+
+DITA = set("escreve escreva escrever digita digite manda mande envia envie responde responda write type send reply".split())      # dali em diante é o texto dela, ou o recado para outra pessoa
+DITA_A = re.compile(r"(?:fala|fale|diz|diga) (?:(?:para|pra) (?!mim\b)|pro |ao |com )")
+CORRIGE = re.compile(r"(?:nao|quer dizer|alias|(?:ou )?melhor|na verdade|digo|no|sorry|actually)(?: (?:nao|pera|espera|errei))*")      # «clica em salvar, não, clica em cancelar»: vale a última
+A_TOA = re.compile(r"(?:vai|va) (?:la|ali|ai)|faz o seguinte|(?:mostra|mostre|show)(?: (?:pra|para) (?:mim|eu ver)| me| ai| aqui| la| isso)*")      # «vai lá e clica», «abre e me mostra»: um passo só
+
+
+def so_ordens(fala):
+    """A frase em pedaços, até onde começa o que é para escrever ou mandar: em «manda pro João: me fala o valor e fecha a porta», o resto é com ele, não conosco."""
+    saida = []
+    for t in ENTRE.split(liso(fala).replace(":", " ")):
+        t = " ".join(t.split()); p = ANTES_DA_ORDEM.sub("", t + " ").split()
+        if p and (p[0] in DITA or DITA_A.match(" ".join(p))):
+            return [*saida, p[0]]
+        saida.append(t)
+    return saida
+
+
+def passos(fala):
+    """Quantas coisas ela pediu na mesma frase: «abre os pedidos e mostra o da Bia» são duas. Conta só o que começa com uma ordem: «João, Maria e José» é um pedido só."""
+    l = []
+    for t in so_ordens(fala):
+        p = ANTES_DA_ORDEM.sub("", t + " ").split()
+        if CORRIGE.fullmatch(t):
+            l = l[:-1]
+        elif p and p[0] in MANDA and not A_TOA.fullmatch(" ".join(p)) and p not in l:
+            l.append(p)
+    return len(l)
+
+
+def quer_ouvir(fala):
+    """Ela pediu que se diga a resposta a ela?"""
+    return bool(QUER_OUVIR.search(", ".join(so_ordens(fala))))
+
+
+ENTRADA = re.compile(r"mail|u|\d+|maps|home|feed|app|web|inbox|login|index(?:\.\w+)?|pt|br|pt-br|en|en-us|(?:hl|authuser|tab|pli)=.*", re.I)
+
+
+def vai_alem(url):
+    """O endereço já é de uma pesquisa ou de uma seção, e não só a porta de entrada do site (o Gmail abre sempre em /mail/u/0/#inbox)?"""
+    m = re.match(r"https?://[^/?#]+(.*)", str(url or ""), re.I); return bool(m) and any(p and not ENTRADA.fullmatch(p) for p in re.split(r"[/?#&]", m[1]))
+
+
 def nome(t, n=60):
     """Texto que veio da tela (nome de botão, título de janela) numa linha só e curto: não pode parecer fala da pessoa quando vai para a IA."""
     return " ".join(str(t or "").replace("«", "'").replace("»", "'").split())[:n]
@@ -230,6 +281,11 @@ def mesmo_nome(alvo, rotulo):
     """O Windows confirma que o que está no ponto é o que a IA disse? Exige uma palavra própria em comum (não vale «botão» com «botão») e um rótulo curto, de botão, não de página inteira."""
     pal = lambda t: {p[:5] for p in re.findall(r"[a-z0-9]{3,}", liso(t)) if p not in COMUNS}
     return bool(len(str(rotulo or "")) <= 40 and pal(alvo) & pal(rotulo))
+
+
+def mesmo_texto(dito, escrito):
+    """As mesmas palavras, na mesma ordem. Um contador no meio não conta («Caixa de entrada 12»); «Sair de todos os aparelhos» não é «Sair»."""
+    d, e = (re.findall(r"[a-z0-9]+", liso(t or "")) for t in (dito, escrito)); return bool(d) and (d == e or d == [p for p in e if not p.isdigit()])
 
 
 # ── o nome dele ──

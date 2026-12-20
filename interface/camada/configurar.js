@@ -1,6 +1,6 @@
 // O painel do Rasante. Só fala com a casca pela `ponte`: quem quiser mostrar este painel em outro lugar (o Admin) entrega outra `ponte` com as mesmas funções.
-const CAMPO = { diario: 'diario2', abertura: 'aberturaLigada' }, C = ['velocidade', 'abertura', 'veu', 'legenda', 'pronto', 'gravar', 'chamar', 'so_eu', 'diario', 'aprender', 'falar', 'voz_rapidez', 'sem_mouse', 'privado', 'autonomia', 'falar_tudo'], el = (k) => $(CAMPO[k] || k);
-const ABAS = ['inicio', 'penas', 'agenda', 'fluxo', 'diario', 'rotinas', 'sites', 'memoria', 'ia', 'voz', 'ajustes', 'passeio'], DESENHOS = {}, OUVINTES = [];      // cada tela mora no seu arquivo: lá ela diz como se desenha e o que quer ouvir do motor
+const CAMPO = { diario: 'diario2', abertura: 'aberturaLigada' }, C = ['velocidade', 'abertura', 'veu', 'legenda', 'pronto', 'gravar', 'chamar', 'so_eu', 'diario', 'aprender', 'falar', 'voz_rapidez', 'sem_mouse', 'privado', 'autonomia', 'falar_tudo', 'contas_ia'], el = (k) => $(CAMPO[k] || k);
+const ABAS = ['inicio', 'penas', 'agenda', 'fluxo', 'diario', 'rotinas', 'sites', 'memoria', 'senhas', 'ia', 'voz', 'ajustes', 'passeio'], DESENHOS = {}, OUVINTES = [];      // cada tela mora no seu arquivo: lá ela diz como se desenha e o que quer ouvir do motor
 let abrir; const pronto = new Promise((r) => { abrir = r; });      // os ajustes já foram lidos
 let cfg = {}, tecla = '', sabe = {}, dias = [], aba = '';
 

@@ -156,7 +156,7 @@ class Acoes(unittest.TestCase):
 
     def test_linha_estragada_no_meio_para_ali(self):
         self.assertEqual([a["acao"] for a in resposta("clicar 1 2 Nome\nagora vou digitar\ndigitar Ana\ntecla Enter")], ["clicar"]); self.assertEqual([a["acao"] for a in resposta("Vou clicar no nome.\n\nclicar 1 2 Nome\n")], ["clicar"])
-        self.assertEqual(len(list(resposta("tecla Tab\n" * 9))), 6); self.assertEqual([a["acao"] for a in resposta("não sei o que fazer")], ["ouvir"])
+        self.assertEqual(len(list(resposta("tecla Tab\n" * 19))), 12); self.assertEqual([a["acao"] for a in resposta("não sei o que fazer")], ["ouvir"])
         with self.assertRaises(RuntimeError): list(resposta("", erro="limite"))
 
     def test_o_cursor_sai_voando_antes_de_a_linha_fechar(self):
@@ -263,8 +263,8 @@ class Dupla(unittest.TestCase):
 
     def test_um_jogo_inteiro_cabe_numa_resposta(self):
         r = Resposta(); r.mais("lembrar Solução: 6 5 2\n" + "".join(f"clicar {i} 9\n" for i in range(80)) + "tarefa Jogando\n"); self.assertEqual(len(r.acoes), 60); self.assertEqual([a["x"] for a in r.acoes[1:]], list(range(59)))
-        r = Resposta(); r.mais("".join(f"clicar {i} 9\ndigitar a\n" for i in range(9))); self.assertEqual(len(r.acoes), 6, "o que não é só toque segue com a fila curta")
-        r = Resposta(); r.mais("".join("tecla Tab\n" for _ in range(9))); self.assertEqual(len(r.acoes), 6)
+        r = Resposta(); r.mais("".join(f"clicar {i} 9\ndigitar a\n" for i in range(9))); self.assertEqual(len(r.acoes), 12, "o que não é só toque segue com a fila curta")
+        r = Resposta(); r.mais("".join("tecla Tab\n" for _ in range(19))); self.assertEqual(len(r.acoes), 12)
 
     def test_mandou_parar_nao_espera_a_ia(self):
         d = self.nova((.9, "ouvir\n"), (.9, "tecla Tab\n")); t0 = time.perf_counter()
@@ -300,7 +300,7 @@ class Rota(unittest.TestCase):
         for calma in (False, True):                        # nunca um pulo: de um quadro ao outro o cursor anda pouco, em qualquer distância
             for x1, y1 in ((1900, 1000), (400, 300), (60, 20)):
                 r = [(0, 10, 10), *rota.rota(10, 10, x1, y1, calma=calma)]; d = ((x1 - 10) ** 2 + (y1 - 10) ** 2) ** .5; self.assertLess(max(((a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2) ** .5 for a, b in zip(r, r[1:])), max(12, d * .12)); self.assertEqual(r[-1][1:], (x1, y1))
-        self.assertGreater(rota.duracao(0, 0, 900, 0, calma=True), 2 * rota.duracao(0, 0, 900, 0)); self.assertLessEqual(rota.duracao(0, 0, 4000, 0), .28); self.assertLessEqual(rota.duracao(0, 0, 4000, 0, calma=True), .85)
+        self.assertGreater(rota.duracao(0, 0, 900, 0, calma=True), rota.duracao(0, 0, 900, 0)); self.assertLessEqual(rota.duracao(0, 0, 4000, 0), .28); self.assertLessEqual(rota.duracao(0, 0, 4000, 0, calma=True), .36)
         c = rota.rota(0, 0, 1000, 0, calma=True); p = rota.resumo(c, 0, 0); self.assertEqual((p[0], p[-1]), ([0, 0, 0], [1, 1000, 0])); self.assertLessEqual(len(p), 22); self.assertTrue(all(a[0] < b[0] for a, b in zip(p, p[1:])))
         self.assertEqual(rota.duracao(5, 5, 6, 6), 0); self.assertGreater(rota.duracao(0, 0, 900, 0, .5), rota.duracao(0, 0, 900, 0, 2))
 

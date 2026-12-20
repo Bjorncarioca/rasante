@@ -1,6 +1,6 @@
 """A tela de verdade do Windows: olhos (captura), mãos (mouse e teclado) e o nome do que está em cada ponto (acessibilidade do Windows).
 A pessoa manda sempre: mexeu no mouse ou digitou, ele pausa e devolve; parou de mexer, ele olha de novo e continua. Esc duas vezes, o voo acaba. Nada é gravado em disco."""
-import ctypes, io, re, threading, time
+import atexit, ctypes, io, re, threading, time
 from ctypes import wintypes as w
 from PIL import Image, ImageGrab
 from . import abertos
@@ -10,7 +10,7 @@ from .memoria import Baixados
 from .pessoa import Pessoa
 from .reflexos import escolher
 from .rota import desenho, resumo, rota
-from .telas import LARGURA_IA, aguardar, assentada, mudou
+from .telas import LARGURA_IA, aguardar, assentada, mudou, trocou
 from .travas import SENSIVEIS, e_busca, liso, nome
 from .voo import Cancelado, Encerrado, Pausa
 
@@ -66,8 +66,8 @@ def _enviar(*e):
         raise PermissionError("o Windows não aceitou o toque (janela de administrador?)")
 
 
-def _transferir(formato, dados):
-    """Põe na área de transferência. 13 = texto, 8 = imagem."""
+def _transferir(formato, dados, mais=None):
+    """Põe na área de transferência. 13 = texto, 8 = imagem. `mais`: {nome do formato: bytes} que vão junto."""
     k = ctypes.WinDLL("kernel32"); u = ctypes.WinDLL("user32"); k.GlobalAlloc.restype = k.GlobalLock.restype = ctypes.c_void_p; k.GlobalAlloc.argtypes = (w.UINT, ctypes.c_size_t); k.GlobalLock.argtypes = k.GlobalUnlock.argtypes = k.GlobalFree.argtypes = (ctypes.c_void_p,); u.SetClipboardData.argtypes = (w.UINT, ctypes.c_void_p); u.SetClipboardData.restype = ctypes.c_void_p
     for _ in range(20):                                        # outro programa pode estar com ela aberta por um instante
         if u.OpenClipboard(None):
@@ -76,11 +76,29 @@ def _transferir(formato, dados):
     else:
         raise OSError("a área de transferência está ocupada")
     try:
-        u.EmptyClipboard(); h = k.GlobalAlloc(2, len(dados)); ctypes.memmove(k.GlobalLock(h), dados, len(dados)); k.GlobalUnlock(h)
-        if not u.SetClipboardData(formato, h):
-            k.GlobalFree(h); raise OSError("o Windows não aceitou a cópia")
+        u.EmptyClipboard()
+        for f, d in ((formato, dados), *((u.RegisterClipboardFormatW(q), v) for q, v in (mais or {}).items())):
+            h = k.GlobalAlloc(2, len(d)); ctypes.memmove(k.GlobalLock(h), d, len(d)); k.GlobalUnlock(h)
+            if not u.SetClipboardData(f, h):
+                k.GlobalFree(h); raise OSError("o Windows não aceitou a cópia")
     finally:
         u.CloseClipboard()
+
+
+def copiar_segredo(t, some=45):
+    """Copia uma senha que ela pediu: fora do histórico (Win+V) e da nuvem da área de transferência, e some sozinha em `some` segundos, se ainda for ela que está lá."""
+    _transferir(13, (t + "\0").encode("utf-16-le"), {"ExcludeClipboardContentFromMonitorProcessing": b"\0\0\0\0", "CanIncludeInClipboardHistory": b"\0\0\0\0", "CanUploadToCloudClipboard": b"\0\0\0\0"}); vez = u32.GetClipboardSequenceNumber()
+
+    def limpar():
+        atexit.unregister(limpar)
+        for _ in range(20):                                   # outro programa com a área de transferência na mão: insiste
+            if u32.GetClipboardSequenceNumber() != vez:
+                return
+            if u32.OpenClipboard(None):
+                u32.EmptyClipboard(); u32.CloseClipboard(); return
+            time.sleep(.05)
+    atexit.register(limpar)                                   # fechou o Rasante antes: ela também não fica lá
+    c = threading.Timer(some, limpar); c.daemon = True; c.start()
 
 
 def janelas():
@@ -1011,11 +1029,7 @@ class TelaWindows:
     def _nomear(self):
         while not self.parou.is_set():
             if self.rotulos.ok and self._pede_nomes.wait(.2):
-                self._pede_nomes.clear(); h, t0 = u32.GetForegroundWindow(), time.perf_counter()
-                try:
-                    self._nomes = (h, t0, self.rotulos.clicaveis(h)); self.s_nomes = time.perf_counter() - t0
-                except Exception:                             # janela que fechou no meio, ou programa que não fala com a acessibilidade
-                    pass
+                self._pede_nomes.clear(); self._ler_botoes()
             elif not self.rotulos.ok:
                 return
 
@@ -1061,26 +1075,24 @@ class TelaWindows:
     MAX_BOTOES = 100                                          # a lista vai em toda pergunta: cem itens são umas 4 mil letras
     _botoes, _botoes_de = {}, None                            # {número: (nome, x, y, largura, altura, papel, item)} em pixels da tela, e de que janela
 
+    def reler(self, desde=0.0):
+        """O que se clica na janela da frente, lido depois de `desde`; senão lê de novo, aqui, até 0,8 s. Falso = não deu: o que se sabe é da tela de antes, e por ele não se clica."""
+        h, serve = u32.GetForegroundWindow(), lambda: bool((n := self._nomes) and n[0] == h and n[1] >= desde and time.perf_counter() - n[1] < 12)
+        if not serve() and self.rotulos.ok:
+            if not (self._lendo and self._lendo[0] >= desde and self._lendo[1].is_alive()):      # a que já está em andamento serve: começar outra seria esperar de novo do zero
+                self._comecar_a_ler()
+            self._lendo[1].join(.8); desde = min(desde, self._lendo[0])      # acabou de ser lida: é a de agora
+        return serve()
+
     def numerar(self, desde=0.0):
         """A lista numerada do que se clica na janela da frente, para a IA: «#12 botão «Rotas» 1180 40 80 30», com o retângulo na escala da foto. A leitura tem de ser de depois de `desde`
         (a última ação); senão lê de novo, aqui, até 0,8 s. Guarda cada número com o lugar dele na tela, para conferir antes de clicar. '' = não há o que numerar."""
-        h, n = u32.GetForegroundWindow(), self._nomes
-        if not (n and n[0] == h and n[1] >= desde and time.perf_counter() - n[1] < 12):
-            saida = [None]
-
-            def ler():
-                try:
-                    saida[0] = h, time.perf_counter(), self.rotulos.clicaveis(h)
-                except Exception:                             # janela que fechou no meio, programa que não fala com a acessibilidade
-                    pass
-            if self.rotulos.ok:
-                t = threading.Thread(target=ler, daemon=True); t.start(); t.join(.8)
-            if not saida[0]:
-                self._botoes = {}; return ""
-            self._nomes = n = saida[0]
+        if not self.reler(desde):
+            self._botoes = {}; return ""
+        n = self._nomes
         m = self._monitor(); self._adotar(m)
         itens = sorted((x for x in n[2] if m[0] <= x[1] + x[3] / 2 < m[2] and m[1] <= x[2] + x[4] / 2 < m[3]), key=lambda x: (round(x[2] / 8), x[1]))[:self.MAX_BOTOES]
-        self._botoes, self._botoes_de = dict(enumerate(itens, 1)), h
+        self._botoes, self._botoes_de = dict(enumerate(itens, 1)), n[0]
         return "\n".join(f"#{i} {PAPEIS.get(x[5] if len(x) > 5 else '', 'item')} «{nome(x[0], 60)}» " + " ".join(map(str, self._na_foto(x[:5])[1:])) for i, x in self._botoes.items())
 
     sem_mouse = True                                          # «Trabalhar sem mexer no meu mouse» (painel, ligado de fábrica)
@@ -1197,11 +1209,37 @@ class TelaWindows:
 
     def assentar(self, espera_mudar=0.0, maximo=2.5, passo=.06):
         """A foto para a IA. `espera_mudar`: até quanto esperar a ação anterior aparecer; `maximo`: até quanto esperar a tela parar de se mexer (0 = já está parada)."""
-        j, self.antes = assentada(self.quadro, self.antes if espera_mudar else None, espera_mudar, maximo, passo, 0 if maximo else .5)
-        return j
+        self._mexendo = True; j, self.antes = assentada(self.quadro, self.antes if espera_mudar else None, espera_mudar, maximo, passo, 0 if maximo else .5, self._ler_ja, self.cancelar.is_set)      # até ela parar, conta como mexendo: um vídeo não para nunca, e uma lista lida no meio não é a desta foto
+        self.parada_desde = time.perf_counter() if self._mexendo else self.parada_desde; return j
+
+    parada_desde, _mexendo, _lendo = 0.0, False, None                          # desde quando a tela está como na última foto; (quando começou, a linha que lê os botões)
+
+    def _ler_ja(self, quando):
+        """A tela acabou de parar: os botões se leem agora, enquanto se confirma que ela parou mesmo. Voltou a mexer? Esta leitura não serve, e vem outra."""
+        self._mexendo = quando is None
+        if self._mexendo:
+            return
+        self.parada_desde = quando
+        if not (self._lendo and self._lendo[1].is_alive()):      # uma de cada vez: com uma figura piscando, a tela «para» a cada instante, e cinco leituras da janela inteira corriam juntas
+            self._comecar_a_ler()
+
+    def _comecar_a_ler(self):
+        t = threading.Thread(target=self._ler_botoes, daemon=True); self._lendo = time.perf_counter(), t; t.start()
+
+    def _ler_botoes(self):
+        h, t0 = u32.GetForegroundWindow(), time.perf_counter()
+        try:
+            n = h, t0, self.rotulos.clicaveis(h); self.s_nomes = time.perf_counter() - t0
+            if not self._nomes or self._nomes[1] < t0:        # a que começou antes e acabou depois não passa por cima da mais nova
+                self._nomes = n
+        except Exception:                                     # janela que fechou no meio, programa que não fala com a acessibilidade
+            pass
 
     def aguardar(self, minimo=1.0, largar=lambda: False):
         return aguardar(self.quadro, self.antes, minimo, largar)
+
+    def trocou(self, espera=.3):
+        return trocou(self.quadro, self.antes, espera)
 
     def fez_efeito(self, espera=1.2):
         """A tela mudou desde a última foto que a IA viu?"""

@@ -11,7 +11,7 @@ from .memoria import Baixados
 from .reflexos import escolher
 from .rota import desenho, resumo, rota
 from .teclas_mac import combinacao
-from .telas import LARGURA_IA, aguardar, assentada, mudou
+from .telas import LARGURA_IA, aguardar, assentada, mudou, trocou
 from .travas import e_busca, liso, nome
 from .voo import Cancelado, Encerrado, Pausa
 
@@ -398,6 +398,13 @@ class TelaMac:
     def nomes(self):
         l, j = self._lista, self._frente(); return [x[:5] for x in l[2]] if l and j and l[0][0] == j[0] and time.perf_counter() - l[1] < 12 else []
 
+    def reler(self, desde=0.0):
+        """Lê agora os nomes da janela da frente, para o passo que a IA mandou sem ver a tela: o que `_nomear` leu pode ser da página de antes, com o mesmo título."""
+        try:
+            return self._ler_janela() is not None
+        except Exception:                                      # janela que fechou no meio
+            return False
+
     def visivel(self, dito, adotar=True):
         n = self.nomes()
         if not n:
@@ -456,10 +463,13 @@ class TelaMac:
         self.area = area; self.larg, self.alt = area[2] - area[0], area[3] - area[1]; self.k = LARGURA_IA / self.larg
 
     def assentar(self, espera_mudar=0.0, maximo=2.5, passo=.06):
-        j, self.antes = assentada(self.quadro, self.antes if espera_mudar else None, espera_mudar, maximo, passo, 0 if maximo else .5); return j
+        j, self.antes = assentada(self.quadro, self.antes if espera_mudar else None, espera_mudar, maximo, passo, 0 if maximo else .5, largar=self.cancelar.is_set); return j
 
     def aguardar(self, minimo=1.0, largar=lambda: False):
         return aguardar(self.quadro, self.antes, minimo, largar)
+
+    def trocou(self, espera=.3):
+        return trocou(self.quadro, self.antes, espera)
 
     def fez_efeito(self, espera=1.2):
         t0 = time.perf_counter()

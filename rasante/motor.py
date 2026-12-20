@@ -1,7 +1,7 @@
 """O motor: liga o ouvido, a tela, a IA e a camada que se vê. A casca (Electron) abre este programa e fala com ele por uma porta desta máquina (`canal.py`).   python -m rasante.motor"""
 import base64, ctypes, json, os, queue, re, sys, threading, time, traceback
 from pathlib import Path
-from . import abertos, aprender, cofre, comandos, convivio, fala, fluxos, idioma, penas, provedores, reflexos, travas, vocabulario, voo as voo_
+from . import abertos, aprender, cofre, comandos, confere, convivio, fala, fluxos, idioma, penas, provedores, reflexos, travas, vocabulario, voo as voo_
 from .caderno import Diario, Habitos, _gravar, _ler
 from .canal import Canal
 
@@ -91,6 +91,8 @@ class Motor:
             self.em_chegada = bool(m.get("aberta")); self.opcoes = self.opcoes and self.em_chegada; self._calar() if self.em_chegada else self.boca.calar()
         elif t == "opcoes":                                    # ela pode escolher falando
             self.opcoes = bool(m.get("ligar")); self.nomes_opcoes = [str(x)[:60] for x in m.get("nomes") or ()][:20]; self.opcoes and threading.Thread(target=self._ouvir_opcoes, daemon=True).start()
+        elif t == "cofre":                                     # a aba «Senhas» do painel; conferir quem é pode demorar
+            threading.Thread(target=self._cofre, args=(m,), daemon=True).start()
         elif t == "teclado":                                   # ela abriu ou fechou a caixa de digitar. Com ele trabalhando, ele espera: a senha e a resposta a uma pergunta não são interrupção
             self.digitando = bool(m.get("ligado")); v = self.voo
             if self.digitando and v and self.tela and not (self.segredo or v.confirmar or v.aberta):
@@ -781,6 +783,7 @@ class Motor:
             self.tela.antecipar(foto=False)
 
     # ── a senha: ela fala, o computador digita, e ninguém mais vê ──
+    _conferiu, _perguntando = 0.0, threading.Lock()           # quando o sistema confirmou que é ela, para ver senha no painel; uma pergunta do sistema por vez
     digitando = False                                         # a caixa de digitar está aberta, com o teclado dela
     segredo, _fim_segredo, _pos = False, 0.0, ("", 0.0)       # esperando a senha: a legenda mostra só pontos, e a fala não vai para a IA nem para o diário; quando a espera acabou sem ela ter escrito; onde se pôs a guardada, e quando
     DIGITA_SENHA = 20, 300                                    # com a caixa aberta, ele espera mais isto depois da última olhada, até este máximo
@@ -799,14 +802,19 @@ class Motor:
         """O teclado está num campo de senha (do mesmo `lugar`), e não na nossa caixa ou no nosso painel, que também têm campo de senha?"""
         return bool(self.tela.senha_em_foco()) and not (self.cfg.get("janela_pid") and self._minha_janela()) and (lugar is None or self._lugar_da_senha() == lugar)
 
-    def _senha(self):
+    def _senha(self, login=""):
+        """`login`: de que conta é o campo, como a IA leu na tela. Escolhe entre as guardadas e identifica a que ela mandar guardar; não é a senha."""
         t = self.tela; fim = time.time() + .8
         while not (ok := self._no_campo()) and time.time() < fim:      # ele acabou de clicar: o navegador leva um instante para dizer em que campo está
             time.sleep(.05)
         if not ok:
             return "não há campo de senha em foco: clique no campo da senha e mande «senha» de novo", False
-        lugar = self._lugar_da_senha(); ja = self._pos[0] == lugar and time.time() - self._pos[1] < 240      # acabou de pôr a guardada aqui e o campo voltou: ela não serve mais
-        v, de, guarda = None if ja or not self.senhas or self.voo and self.voo.de_outro else self.senhas.abrir(lugar), "que ela guardou", False      # pedido de outro programa não usa a guardada: ela é quem diz
+        lugar = self._lugar_da_senha(); conta, quais = self.senhas.escolher(lugar, login) if self.senhas and not (self.voo and self.voo.de_outro) else (None, [])      # pedido de outro programa não usa a guardada: ela é quem diz
+        conta_a_ia = self.cfg.get("contas_ia") is not False
+        if quais:
+            return f"ela guardou mais de uma conta aqui{': ' + ', '.join(travas.nome(q, 80) for q in quais) if conta_a_ia else ''}. Veja na tela, ou no que ela pediu, qual é esta e mande «senha LOGIN». Não dá para saber? Pergunte a ela qual", False
+        chave = conta and (conta["lugar"], conta["login"]); ja = bool(chave) and self._pos[0] == chave and time.time() - self._pos[1] < 240      # acabou de pôr a guardada aqui e o campo voltou: ela não serve mais
+        v, de, guarda = None if ja or not conta else self.senhas.abrir(*chave), "que ela guardou", False
         fim = time.time()
         if not v:
             if self.ouvido and self.ouvido.aberta() and time.time() - self._adiou > 20:      # a frase que ela já começou é pedido, não é a senha
@@ -826,10 +834,77 @@ class Motor:
             except voo_.Pausa as e:                             # ela mexeu bem na hora: espera largar e tenta de novo, sem pedir a senha outra vez
                 if vez == 2 or not self.voo or self.voo._pausar(str(e)) is None or self.voo.novas:      # disse outra coisa enquanto isso: quem decide agora é ela
                     raise
-        self._pos = (lugar, time.time()) if de == "que ela guardou" else ("", 0.0)
-        if guarda:
-            self.canal.enviar("recado", texto="Senha guardada neste computador" if self.senhas and self.senhas.guardar(lugar, v) else "Não consegui guardar a senha")
-        return f"preenchi o campo com a senha {de} (você não a vê). Siga o login", True
+        self._pos = (chave, time.time()) if de == "que ela guardou" else ("", 0.0)
+        if de == "que ela guardou":
+            self.senhas.usou(*chave)
+        if guarda:                                             # a guardada não serviu e esta é a certa: fica no lugar dela
+            onde, quem = chave if ja else (lugar, login); ok = bool(self.senhas) and self.senhas.guardar(onde, v, quem or login, no_lugar_de=quem if ja else None); self.canal.enviar("recado", texto="Senha guardada neste computador" if ok else "Não consegui guardar a senha"); self._cofre_mudou()
+        return f"preenchi o campo com a senha {de}{f', da conta {travas.nome(chave[1], 80)}' if de == 'que ela guardou' and chave[1] and conta_a_ia else ''} (você não a vê). Siga o login", True
+
+    def _cofre_mudou(self):
+        self.canal.enviar("cofre", contas=self.senhas.contas() if self.senhas else [])
+
+    VAI = re.compile(r"\b(?:entr(?:a|ar|e|o|ei|ando|asse)|acess(?:a|ar|e|o|ei|ando)|abr(?:e|a|ir)|vai|login|logar|loga|logue|logad[ao]|contas?|senhas?|sign ?in|log ?in)\b")      # pode ser para entrar: vão as contas do lugar que ela disse
+    LOGIN = re.compile(r"\b(?:login|logar|loga|logue|logad[ao]|senhas?|sign ?in|log ?in|(?:entr|acess|troc|mud)\w+ (?:\w+ ){0,3}contas?)\b")      # é para entrar, e ela não disse um nome que se conheça: vai a lista
+
+    def _citadas(self, pedido, l):
+        """As contas do lugar (ou do login) que ela disse."""
+        t = " ".join(re.findall(r"[a-z0-9]+", travas.liso(pedido))); ps, junto = set(t.split()), t.replace(" ", ""); casas = {cofre.lugar_de(n)[0] for n in reflexos.SITES if re.search(rf"\b{re.escape(n)}\b", t)}
+
+        def nomes(c):
+            p = c["lugar"].removeprefix("programa "); p = re.findall(r"[a-z0-9]+", travas.liso(p)) if p != c["lugar"] else [x for x in re.split(r"[.:]", p)[:-1] if x not in reflexos.FINAL]; return [*p, *re.findall(r"[a-z0-9]+", travas.liso(c["login"].split("@")[0])), *(["govbr"] if c["lugar"] == "acesso.gov.br" else [])]
+        return [c for c in l if any(c["lugar"] == x or c["lugar"].endswith("." + x) for x in casas) or any(len(n) > 2 and n in ps or len(n) > 3 and n in junto for n in nomes(c))]
+
+    def _contas(self, pedido):
+        """O que a IA precisa saber para entrar sozinha: em que lugares ela tem conta guardada, e com que login. A senha, nunca. As deste lugar vão sempre; as outras, só as do lugar que ela disse; a lista toda, só quando o pedido é entrar numa conta e não se sabe qual."""
+        if not self.senhas or self.cfg.get("contas_ia") is False or not (l := self.senhas.contas()):
+            return ""
+        p = travas.liso(pedido); outras = self._citadas(pedido, l) if self.VAI.search(p) else []; outras = outras or (l if self.LOGIN.search(p) else [])
+        aqui = [(c["lugar"], c["login"]) for c in self.senhas.deste(self._lugar_da_senha())]; todas = [(c["lugar"], c["login"]) for c in outras]; por = {}
+        for lugar, login in dict.fromkeys([*aqui, *todas][:80]):
+            por.setdefault(lugar.removeprefix("programa "), []).append(travas.nome(login, 80) or "sem login anotado")
+        return "Contas que ela guardou (para entrar, ponha o login e mande «senha LOGIN»; o programa tem a senha, você não): " + "; ".join(f"{travas.nome(k, 60)}: {', '.join(v)}" for k, v in por.items()) + ".\n" if por else ""
+
+    def _e_ela(self, m):
+        """O sistema confirmou quem está ali, agora ou há pouco. Dois toques no olhinho são uma pergunta só: o segundo espera a resposta do primeiro."""
+        with self._perguntando:
+            if not (time.time() - self._conferiu < 120 or (m.get("conferido") is True if sys.platform == "darwin" else not confere.tem() or confere.dono(int(m.get("janela") or 0), "Rasante: ver uma senha guardada"))):
+                return False
+            self._conferiu = time.time(); return True
+
+    def _cofre(self, m):
+        """A aba «Senhas» do painel. A lista vai sem as senhas; ver ou copiar uma só depois de o sistema conferir quem está ali."""
+        s, faz, r = self.senhas, str(m.get("faz") or ""), {}; lugar, login = str(m.get("lugar") or "")[:300], str(m.get("login") or "").strip()[:120]
+        try:
+            if not s or not s.tem:
+                r = {"erro": "Neste sistema ainda não há cofre."}
+            elif faz == "guardar":
+                novo, amplo = cofre.lugar_de(m.get("onde")); senha = str(m.get("senha") or "")[:500]; era = (lugar, str(m.get("era") or "")) if lugar else None; troca = era and era[0] == novo
+                senha = senha or (s.abrir(*era) if era else "")      # mudou só o login: a senha é a mesma
+                if not novo or not senha:
+                    r = {"erro": "Diga o site ou o programa." if not novo else "Falta a senha."}
+                elif era and any(c["lugar"] == novo and c["login"].lower() == login.lower() and (c["lugar"], c["login"]) != era for c in s.contas()):      # gravar por cima apagaria a senha da outra
+                    r = {"erro": "Você já tem uma conta com este site e este login. Mude ou tire aquela."}
+                elif not s.guardar(novo, senha, login, amplo, no_lugar_de=era[1] if troca else None):
+                    r = {"erro": "Não consegui guardar."}
+                else:
+                    if era and not troca:
+                        s.esquecer(*era)
+                    r = {"lugar": novo, "icones": aprender.icones([novo])}
+            elif faz == "tirar":
+                s.esquecer(lugar, login)
+            elif faz == "lista":
+                r = {"confere": confere.tem(), "icones": aprender.icones([c["lugar"] for c in s.contas()])}
+            elif faz in ("ver", "copiar"):
+                if not self._e_ela(m):
+                    r = {"erro": "Não mostrei: o sistema não confirmou que é você."}
+                else:
+                    v = s.abrir(lugar, login); r = {"senha": v} if v else {"erro": "Não consegui abrir esta senha."}
+                    if v and faz == "copiar" and sys.platform == "win32":
+                        telas().copiar_segredo(v); r = {}
+        except Exception as e:
+            r = {"erro": "Não consegui mexer no cofre."}; print("cofre:", type(e).__name__, file=sys.stderr)
+        self.canal.enviar("cofre", id=m.get("id"), contas=s.contas() if s else [], **r)
 
     def _ouvir_senha(self, lugar, errou=False):
         """(a senha, guardar?) na voz dela ou na caixa de digitar; (None, False) se desistiu. Fica tudo nesta máquina."""
@@ -873,12 +948,18 @@ class Motor:
         """«Esquece a senha do Gmail», «quais senhas você guardou?»: sem IA. Verdadeiro se era isso."""
         if not (r := cofre.sobre(t)):
             return False
-        q, onde, certo = r; l = self.senhas.lugares() if self.senhas else []; nomes = lambda l: ", ".join(x.removeprefix("programa ") for x in l); tem = f"Guardei senha de: {nomes(l)}." if l else "Não guardei nenhuma senha."
+        q, onde, certo = r; l = self.senhas.contas() if self.senhas else []; nome = lambda c: c["lugar"].removeprefix("programa ") + (f" ({c['login']})" if c["login"] else ""); limpo = lambda t: re.sub(r"[^a-z0-9]", "", travas.liso(t))
+        nomes = lambda l: ", ".join(nome(c) for c in l); tem = (f"Guardei senha de: {nomes(l)}." if len(l) < 7 else f"Guardei {len(l)} senhas. Elas estão na aba Senhas do painel.") if l else "Não guardei nenhuma senha."
         if q in ("todas", "de"):
-            alvos = [x for x in l if q == "todas" or onde in re.sub(r"[^a-z0-9]", "", travas.liso(x.removeprefix("programa ")))]
+            outro = cofre.lugar_de(next((s for s in reflexos.SITES if limpo(s) == onde), ""))[0]      # «Gmail» é google.com, e a página que pede a senha é accounts.google.com
+            alvos = [c for c in l if q == "todas" or onde in limpo(c["lugar"].removeprefix("programa ")) or outro and (c["lugar"] == outro or c["lugar"].endswith("." + outro))]
+            alvos = alvos or [c for c in l if onde in (limpo(c["login"]), limpo(c["login"].split("@")[0]))]      # pelo login, só inteiro: «esquece a senha do Gmail» não é a da Netflix que usa um e-mail do Gmail
             if not alvos and not certo:                        # «tira a senha do PDF»: é um pedido, e a IA faz
                 return False
-            [self.senhas.esquecer(x) for x in alvos]; d = f"Esqueci a senha de {nomes(alvos)}." if alvos else f"Não tenho senha guardada disso. {tem}"
+            if q == "de" and len(alvos) > 1:                   # duas contas no mesmo lugar: apagar a errada não tem volta
+                d = f"Há mais de uma: {nomes(alvos)}. Diga «esquece a senha de» e o login, ou tire na aba Senhas do painel."
+            else:
+                [self.senhas.esquecer(c["lugar"], c["login"]) for c in alvos]; d = f"Esqueci a senha de {nomes(alvos)}." if alvos else f"Não tenho senha guardada disso. {tem}"; self._cofre_mudou()
         else:
             d = tem + (" Diga «esquece a senha de» e o nome." if q == "qual" and l else "")
         self.diario.disse(t); self.diario.marcar(quem="atalho", fim="feito"); self.diario.fechar(); self._avisar_fala(d); return True
@@ -1113,7 +1194,7 @@ class Motor:
                     self.so_de_fora = False; e("fechar", texto=""); return True
                 return self.sair.is_set() or not self.aberto.is_set() or self.tela.parou.is_set() or self.canal.caiu.is_set()
             v = self.voo = Voo(self.tela, self._ia(), self._falas, self._avisar, parar=acabou, cancelar=self.cancelar, reflexo=lambda f, nav: reflexos.ler(f, self.programas, nav, self.tela.visivel), abrir=self._abrir, falando=lambda: bool(self.ouvido and self.ouvido.aberta()), respiro=lambda: self.ouvido and self.ouvido.respiro(), clique_em=reflexos.clique_em, site=self._site, habitos=self.habitos, quer_ler=reflexos.quer_ler, quer_achar=reflexos.quer_achar)
-            v.calou = lambda: self.ouvido.calou if self.ouvido and self.ouvido.calou else time.perf_counter(); v.criar = self._criar; v.ocupada = lambda: self.digitando; v.senha = self._senha if getattr(self.tela, "sabe_o_foco", True) else None; v.sem_rodeio, v.livre = True, bool(self.cfg.get("autonomia")); v.notas = lambda janela, site: aprender.notas_daqui(self.cfg.get("notas"), janela, site)
+            v.calou = lambda: self.ouvido.calou if self.ouvido and self.ouvido.calou else time.perf_counter(); v.criar = self._criar; v.ocupada = lambda: self.digitando; v.contas = self._contas; v.senha = self._senha if getattr(self.tela, "sabe_o_foco", True) else None; v.sem_rodeio, v.livre = True, bool(self.cfg.get("autonomia")); v.notas = lambda janela, site: aprender.notas_daqui(self.cfg.get("notas"), janela, site)
             v.voar(lambda: False)
             if self.tela.parou.is_set():
                 e("fechar")

@@ -1,7 +1,9 @@
 """As senhas, sem passar pela IA: a que ela fala vira texto aqui mesmo, e a que ela quis guardar fica cifrada pelo próprio sistema (Windows: só a conta dela abre; Mac: o Chaves).
 Quem não usa as mãos também precisa entrar no e-mail (Castro, 19/12/2026)."""
-import base64, json, os, re, subprocess, sys
+import base64, json, os, re, subprocess, sys, threading, time
 from pathlib import Path
+from . import reflexos
+from .reflexos import dominio
 from .travas import liso
 
 SINAIS = {"arroba": "@", "ponto": ".", "virgula": ",", "traco": "-", "hifen": "-", "menos": "-", "underline": "_", "underscore": "_", "sublinhado": "_", "cerquilha": "#", "hashtag": "#", "jogo da velha": "#", "cifrao": "$", "exclamacao": "!", "interrogacao": "?",
@@ -83,20 +85,84 @@ def falada(fala):
     return "".join(saiu), guarda
 
 
+# casas em que cada endereço de dentro é de outra pessoa: quem guarda «github.io» não guarda para o site de um desconhecido
+DE_TODOS = frozenset("github.io gitlab.io vercel.app netlify.app pages.dev workers.dev web.app firebaseapp.com onrender.com herokuapp.com fly.dev railway.app surge.sh glitch.me replit.app replit.dev repl.co lovable.app bubbleapps.io streamlit.app hf.space framer.app framer.website webflow.io carrd.co notion.site softr.app canva.site "
+                     "wixsite.com weebly.com wordpress.com blogspot.com tumblr.com substack.com myshopify.com lojaintegrada.com.br lojavirtualnuvem.com.br hostingersite.com 000webhostapp.com appspot.com run.app cloudfront.net amazonaws.com azurewebsites.net azurestaticapps.net windows.net sharepoint.com atlassian.net zendesk.com "
+                     "ngrok.io ngrok.app ngrok-free.app trycloudflare.com duckdns.org ddns.net no-ip.org".split())
+# onde estas duas pedem a senha. Só ali: em sites.google.com e script.google.com qualquer pessoa publica uma página
+ENTRADA = {"google.com": ("google.com", "accounts.google.com"), "live.com": ("live.com", "login.live.com", "account.live.com", "login.microsoftonline.com", "login.microsoft.com")}
+GOOGLE, MICROSOFT = ("google.com", "gmail.com", "googlemail.com", "youtube.com"), ("live.com", "outlook.com", "hotmail.com", "office.com", "microsoft.com", "microsoftonline.com")      # o site tem um nome, e a página que pede a senha, outro: accounts.google.com, login.live.com
+
+
+def lugar_de(texto):
+    """O que ela escreveu no painel → (o lugar, vale nos endereços de dentro dele?). «gmail», «https://mail.google.com/x» → ("google.com", True); «admin.loja.com.br» → só ele; «WhatsApp» → ("programa whatsapp", False)."""
+    cru = str(texto or "").strip(); t = re.sub(r"\.exe$", "", cru.removeprefix("programa "), flags=re.I)
+    if re.fullmatch(r"(?:https?://)?(?:www\.)?gov\.br/?", t, re.I):      # a conta gov.br entra em sso.acesso.gov.br; todo o resto de gov.br são outras repartições
+        return "acesso.gov.br", True
+    u = t if cru.startswith("programa ") else reflexos.SITES.get(" ".join(re.findall(r"[a-z0-9]+", liso(t)))) or t; d = dominio(u if re.match(r"https?://", u, re.I) else "https://" + u) if "." in u or "localhost" in u else None
+    if d:
+        casa, dono = d; p = dono.split(":")[0].split(".")
+        if len(p) == 2 and casa == dono and len(p[1]) == 2 and p[0] in (reflexos.FINAL if p[1] == "br" else ("com", "net", "org", "gov", "edu", "co", "ac")):      # «com.br» não é site de ninguém; «dev.to» é
+            return "", False
+        if casa in DE_TODOS:
+            return casa, False
+        dono = "google.com" if dono in GOOGLE else "live.com" if dono in MICROSOFT else dono; return (dono, True) if casa == d[1] or dono != d[1] or dono in ("google.com", "live.com") else (casa, False)
+    p = liso(t).strip(); return (f"programa {p}" if re.search(r"[a-z0-9]", p) else "", False)
+
+
+def _igual(a, b):
+    """É o mesmo login? Sem ligar para maiúscula; CPF e telefone, com ou sem pontuação; e «ana» vale para «ana@x.com»."""
+    a, b = str(a or "").strip().lower(), str(b or "").strip().lower(); x, y = re.sub(r"\D", "", a), re.sub(r"\D", "", b)
+    return bool(a and b) and (a == b or len(x) >= 8 and x == y and not re.search(r"[a-z]", a + b) or ("@" in a) != ("@" in b) and a.split("@")[0] == b.split("@")[0])
+
+
 class Cofre:
-    """{lugar: senha}, cifrada pelo sistema. O lugar é o domínio do site ou o programa: senha de um nunca vai para outro."""
+    """As contas dela: o lugar (o domínio do site, ou o programa), o login e a senha, cifrada pelo sistema. Senha de um lugar nunca vai para outro. `amplo`: ela escreveu o domínio no painel, e vale nos endereços de dentro dele."""
 
     def __init__(self, pasta):
-        self.f = Path(pasta) / "senhas.json"; self.tem = sys.platform in ("win32", "darwin")
+        self.f = Path(pasta) / "senhas.json"; self.tem = sys.platform in ("win32", "darwin"); self._vez = threading.RLock()
 
-    def _ler(self):
+    def _ler(self, para_mudar=False):
+        """`para_mudar`: quem vai gravar por cima. Aí, arquivo que não abriu é erro, não é cofre vazio: gravar apagaria todas as outras."""
+        with self._vez:                                       # no Windows, ler no meio da troca do arquivo nega as duas coisas
+            try:
+                d = json.loads(self.f.read_text(encoding="utf-8"))
+            except FileNotFoundError:
+                return []
+            except OSError:
+                if para_mudar:
+                    raise
+                return []
+            except ValueError:                                # estragado: fica uma cópia ao lado antes de começar outro
+                if para_mudar:
+                    self.f.with_name(f"senhas-estragado-{int(time.time())}.json").write_bytes(self.f.read_bytes())
+                return []
+        if not isinstance(d, dict):
+            return []
+        novas = d["contas"] if isinstance(d.get("contas"), list) else []; l = [*novas, *({"lugar": k, "senha": v} for k, v in d.items() if isinstance(v, str))]      # até 19/12/2026: {lugar: senha}. As duas juntas: a versão antiga escreveu no arquivo novo
+        return [{"lugar": c["lugar"], "login": self._claro(c.get("login")), "cru": c.get("login"), "senha": c["senha"], "desde": int(c.get("desde") or 0), "usada": int(c.get("usada") or 0), "amplo": c.get("amplo") is True} for c in l if isinstance(c, dict) and isinstance(c.get("lugar"), str) and isinstance(c.get("senha"), str)]
+
+    def _gravar(self, l):
+        self.f.parent.mkdir(parents=True, exist_ok=True); t = self.f.with_suffix(".tmp"); cifrado = lambda c: c["cru"] if str(c.get("cru") or "").startswith("c:") else self._cifra(c["login"])      # o login que o Windows não abriu hoje volta como estava: ele pode abrir amanhã
+        with open(t, "w", encoding="utf-8") as a:             # no disco antes da troca: sem isto, queda de luz deixa o arquivo novo vazio
+            json.dump({"contas": [{**{k: v for k, v in c.items() if k != "cru"}, "login": cifrado(c)} for c in l]}, a, ensure_ascii=False); a.flush(); os.fsync(a.fileno())
+        for vez in range(6):
+            try:
+                os.replace(t, self.f); return
+            except PermissionError:                           # o antivírus está olhando o arquivo
+                if vez == 5:
+                    raise
+                time.sleep(.05)
+
+    def _cifra(self, t):
+        return "c:" + base64.b64encode(self._dpapi(t.encode("utf-8"), False)).decode() if t and sys.platform == "win32" else t      # no Mac o login fica à vista no arquivo dela, como no próprio Chaves
+
+    def _claro(self, t):
+        t = t if isinstance(t, str) else ""
         try:
-            d = json.loads(self.f.read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
+            return self._dpapi(base64.b64decode(t[2:]), True).decode("utf-8") if t.startswith("c:") and sys.platform == "win32" else t
         except (OSError, ValueError):
-            return {}
-
-    def _gravar(self, d):
-        self.f.parent.mkdir(parents=True, exist_ok=True); t = self.f.with_suffix(".tmp"); t.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8"); os.replace(t, self.f)
+            return ""
 
     @staticmethod
     def _dpapi(b, abrir):
@@ -117,43 +183,89 @@ class Cofre:
     def _chaves(self, *a, entra=None):
         return subprocess.run(["/usr/bin/security", *a], input=entra, capture_output=True, text=True, timeout=15)
 
-    def guardar(self, lugar, senha):
+    @staticmethod
+    def _vale(c, lugar):
+        return c["lugar"] == lugar or c["amplo"] and (lugar in ENTRADA[c["lugar"]] if c["lugar"] in ENTRADA else c["lugar"] not in DE_TODOS and lugar.endswith("." + c["lugar"]))
+
+    def deste(self, lugar):
+        """As contas que valem neste lugar, a usada por último primeiro. O mesmo login guardado duas vezes (falando, em accounts.google.com; no painel, em google.com) é uma conta só: vale a senha mais nova."""
+        if not (self.tem and lugar):
+            return []
+        uma = {c["login"].lower(): c for c in sorted((c for c in self._ler() if self._vale(c, lugar)), key=lambda c: (c["desde"], c["lugar"] == lugar))}; return sorted(uma.values(), key=lambda c: -c["usada"])
+
+    def escolher(self, lugar, login=""):
+        """(a conta, []), ou (None, [os logins]) quando há mais de uma e não se sabe qual, ou (None, []) sem nenhuma que sirva. A senha de uma conta não vai para outra: o login dito e não achado é conta nova."""
+        l = self.deste(lugar)
+        if login:
+            achou = [c for c in l if c["login"].lower() == login.strip().lower()] or [c for c in l if _igual(c["login"], login)]
+            return (achou[0], []) if len(achou) == 1 else (None, [c["login"] for c in achou]) if achou else (l[0], []) if len(l) == 1 and not l[0]["login"] else (None, [])
+        return (l[0], []) if len(l) == 1 else (None, [c["login"] or "sem login" for c in l])
+
+    def guardar(self, lugar, senha, login="", amplo=False, no_lugar_de=None):
+        """`no_lugar_de`: o login da conta que esta substitui (ela mudou no painel, ou a guardada não serviu). Sem isso, login diferente é outra conta."""
+        lugar, login = str(lugar or ""), str(login or "").strip()[:120]
         if not (self.tem and lugar and senha):
             return False
-        try:
-            d = self._ler()
-            if sys.platform == "win32":
-                d[lugar] = base64.b64encode(self._dpapi(senha.encode("utf-8"), False)).decode()
-            else:                                             # pela entrada do programa: na linha de comando, outro programa veria
-                q = lambda t: '"' + t.replace("\\", "\\\\").replace('"', '\\"') + '"'
-                if self._chaves("-i", entra=f"add-generic-password -U -s {q('Rasante ' + lugar)} -a rasante -w {q(senha)}\n").returncode:
-                    return False
-                d[lugar] = "chaves"
-            self._gravar(d); return True
-        except (OSError, ValueError, subprocess.SubprocessError):
-            return False
+        with self._vez:
+            try:
+                l = self._ler(True); velha = next((c for c in l if c["lugar"] == lugar and c["login"].lower() == login.lower()), None); sai = next((c for c in l if c["lugar"] == lugar and no_lugar_de is not None and c["login"] == no_lugar_de), None); velha = sai or velha
+                if sys.platform == "win32":
+                    cifrada = base64.b64encode(self._dpapi(senha.encode("utf-8"), False)).decode()
+                else:                                         # pela entrada do programa: na linha de comando, outro programa veria
+                    na_fila = senha if re.fullmatch(r"[ -~]+", senha) and not senha.startswith("b64:") else "b64:" + base64.b64encode(senha.encode("utf-8")).decode()      # senha com «ç» o Chaves devolve em código, letra por letra
+                    q = lambda t: '"' + t.replace("\\", "\\\\").replace('"', '\\"') + '"'
+                    if any(c < " " for c in lugar + login + senha) or self._chaves("-i", entra=f"add-generic-password -U -s {q('Rasante ' + lugar)} -a {q(login or 'rasante')} -w {q(na_fila)}\n").returncode:
+                        return False
+                    cifrada = "chaves"
+                nova = {"lugar": lugar, "login": login, "senha": cifrada, "desde": int(time.time()), "usada": velha["usada"] if velha else 0, "amplo": amplo or bool(velha and velha["amplo"])}
+                self._gravar([c for c in l if c is not velha and not (c["lugar"] == lugar and c["login"].lower() == login.lower())] + [nova])
+                if cifrada == "chaves" and velha and velha["login"] != login:      # só depois de gravado: se a gravação falhar, a de antes continua lá
+                    self._chaves("delete-generic-password", "-s", "Rasante " + lugar, "-a", velha["login"] or "rasante")
+                return True
+            except (OSError, ValueError, subprocess.SubprocessError):
+                return False
 
-    def abrir(self, lugar):
-        c = self._ler().get(lugar) if self.tem and lugar else None
+    def _achar(self, l, lugar, login):
+        return next((c for c in l if c["lugar"] == lugar and (login is None or c["login"] == login)), None)
+
+    def abrir(self, lugar, login=None):
+        """A senha desta conta, pelo lugar exato em que ela foi guardada."""
+        c = self._achar(self._ler(), lugar, login) if self.tem and lugar else None
         if not c:
             return None
         try:
-            if c == "chaves":
-                r = self._chaves("find-generic-password", "-s", "Rasante " + lugar, "-a", "rasante", "-w"); return r.stdout.rstrip("\n") or None if not r.returncode else None
-            return self._dpapi(base64.b64decode(c), True).decode("utf-8")
+            if c["senha"] == "chaves":
+                r = self._chaves("find-generic-password", "-s", "Rasante " + lugar, "-a", c["login"] or "rasante", "-w"); v = "" if r.returncode else r.stdout.rstrip("\n"); return (base64.b64decode(v[4:]).decode("utf-8") if v.startswith("b64:") else v) or None
+            return self._dpapi(base64.b64decode(c["senha"]), True).decode("utf-8")
         except (OSError, ValueError, subprocess.SubprocessError):
             return None
 
-    def esquecer(self, lugar):
-        d = self._ler(); tinha = d.pop(lugar, None)
-        if tinha is None:
-            return False
-        if tinha == "chaves":
+    def usou(self, lugar, login):
+        with self._vez:
             try:
-                self._chaves("delete-generic-password", "-s", "Rasante " + lugar, "-a", "rasante")
-            except (OSError, subprocess.SubprocessError):
+                l = self._ler(True)
+                if c := self._achar(l, lugar, login):
+                    c["usada"] = int(time.time()); self._gravar(l)
+            except OSError:
                 pass
-        self._gravar(d); return True
+
+    def esquecer(self, lugar, login=None):
+        """Sem dizer o login, esquece todas as contas do lugar."""
+        with self._vez:
+            l = self._ler(); fora = [c for c in l if c["lugar"] == lugar and (login is None or c["login"] == login)]
+            for c in fora:
+                if c["senha"] == "chaves":
+                    try:
+                        self._chaves("delete-generic-password", "-s", "Rasante " + lugar, "-a", c["login"] or "rasante")
+                    except (OSError, subprocess.SubprocessError):
+                        pass
+            if fora:
+                self._gravar([c for c in l if c not in fora])
+            return bool(fora)
+
+    def contas(self):
+        """O que pode aparecer na tela e ir para a IA: tudo, menos a senha."""
+        return sorted(({k: c[k] for k in ("lugar", "login", "desde", "usada", "amplo")} for c in self._ler()), key=lambda c: (c["lugar"].removeprefix("programa "), c["login"]))
 
     def lugares(self):
-        return sorted(self._ler())
+        return sorted({c["lugar"] for c in self._ler()})

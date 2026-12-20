@@ -1,6 +1,6 @@
 """O que ele aprende sozinho, NESTA máquina, para ela não precisar preencher nada: os sites que ela usa, com o nome que ela fala; as rotinas que ela já tem sem perceber; e o que ela ensina falando («lembra que…», «cria a rotina reunião…»).
 Do navegador lê só endereço, título e hora, direto do arquivo, sem cópia. Banco, página de entrar em conta, link de passagem e o modo anônimo ficam de fora. Nada sai do computador."""
-import collections, datetime as dt, os, re, sqlite3, sys, threading, time
+import base64, collections, datetime as dt, os, re, sqlite3, sys, threading, time
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 from .caderno import _gravar, _ler, sem_segredo
@@ -50,6 +50,31 @@ def visitas(arquivo, agora=None, dias=DIAS):
             b.close()
     except sqlite3.Error:
         return []
+
+
+def icones(lugares):
+    """{lugar: desenho} dos sites dados, do que o navegador dela já guardou para as abas. Nada sai para a internet, e só se procura o que ela mesma pôs no cofre."""
+    falta, achou = [x for x in dict.fromkeys(lugares) if re.fullmatch(r"[a-z0-9.:-]+", x)], {}
+    try:
+        arquivos = [f.with_name("Favicons") for f in historicos()]
+    except OSError:                                           # sem desenho, a conta aparece com a inicial
+        arquivos = []
+    for f in arquivos:
+        if not falta or not f.is_file():
+            continue
+        try:
+            b = sqlite3.connect("file:" + quote(f.as_posix()) + "?mode=ro&immutable=1", uri=True)
+            try:
+                for x in list(falta):
+                    for casa in (x, "www." + x, "accounts." + x, "login." + x, "app." + x):      # a faixa usa o índice: varrer o arquivo inteiro com «like» demora
+                        r = b.execute("select b.image_data from icon_mapping m join favicon_bitmaps b on b.icon_id=m.icon_id where m.page_url>=? and m.page_url<? and length(b.image_data) between 60 and 60000 order by abs(b.width-64) limit 1", (f"https://{casa}/", f"https://{casa}0")).fetchone()
+                        if r and (t := "png" if r[0][:4] == b"\x89PNG" else "jpeg" if r[0][:2] == b"\xff\xd8" else ""):
+                            achou[x] = f"data:image/{t};base64," + base64.b64encode(r[0]).decode(); falta.remove(x); break
+            finally:
+                b.close()
+        except sqlite3.Error:
+            continue
+    return achou
 
 
 def _serve(casa):
