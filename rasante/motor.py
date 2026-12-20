@@ -4,6 +4,7 @@ from pathlib import Path
 from . import abertos, aprender, cofre, comandos, confere, convivio, fala, fluxos, idioma, penas, provedores, reflexos, travas, vocabulario, voo as voo_
 from .caderno import Diario, Habitos, _gravar, _ler
 from .canal import Canal
+from .pressa import Pressa
 
 FONE = re.compile(r"hands-?free|\bag audio|airpods|\bbuds\b|bluetooth|^(?:headset|fones? de ouvido)\b", re.I)      # ouvir o tempo todo por um fone sem fio derruba o som dele para qualidade de telefone
 SEM_TITULO = re.compile(r"\b(?:login|entrar|fazer login|sign in|log in|carregando|loading|nova aba|new tab|nova guia|inicio rapido|erro|error|sem titulo|untitled)\b|https?:|^$")
@@ -1210,7 +1211,7 @@ class Motor:
                     self.so_de_fora = False; e("fechar", texto=""); return True
                 return self.sair.is_set() or not self.aberto.is_set() or self.tela.parou.is_set() or self.canal.caiu.is_set()
             v = self.voo = Voo(self.tela, self._ia(), self._falas, self._avisar, parar=acabou, cancelar=self.cancelar, reflexo=lambda f, nav: reflexos.ler(f, self.programas, nav, self.tela.visivel), abrir=self._abrir, falando=lambda: bool(self.ouvido and self.ouvido.aberta()), respiro=lambda: self.ouvido and self.ouvido.respiro(), clique_em=reflexos.clique_em, site=self._site, habitos=self.habitos, quer_ler=reflexos.quer_ler, quer_achar=reflexos.quer_achar)
-            v.calou = lambda: self.ouvido.calou if self.ouvido and self.ouvido.calou else time.perf_counter(); v.criar = self._criar; v.ocupada = lambda: self.digitando; v.contas = self._contas; v.senha = self._senha if getattr(self.tela, "sabe_o_foco", True) else None; v.sem_rodeio, v.livre = True, bool(self.cfg.get("autonomia")); v.notas = lambda janela, site: aprender.notas_daqui(self.cfg.get("notas"), janela, site)
+            v.dizendo = lambda: getattr(self.ouvido, "dizendo", str)(); v.calou = lambda: self.ouvido.calou if self.ouvido and self.ouvido.calou else time.perf_counter(); v.criar = self._criar; v.ocupada = lambda: self.digitando; v.contas = self._contas; v.senha = self._senha if getattr(self.tela, "sabe_o_foco", True) else None; v.sem_rodeio, v.livre = True, bool(self.cfg.get("autonomia")); v.notas = lambda janela, site: aprender.notas_daqui(self.cfg.get("notas"), janela, site)
             v.voar(lambda: False)
             if self.tela.parou.is_set():
                 e("fechar")
@@ -1241,7 +1242,9 @@ class Motor:
             if self.cfg.get("aprender") and time.time() - olhou > self.OLHA:      # o `_aprender` é quem sabe se já passaram as seis horas
                 olhou = time.time(); threading.Thread(target=self._aprender, daemon=True).start()
             if self.aberto.wait(.2):
-                self._calar(); self.voar()
+                self._calar()
+                with Pressa():
+                    self.voar()
             else:
                 self._escutar_nome()
         self._calar()

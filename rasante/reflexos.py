@@ -128,6 +128,11 @@ def _faz_outra(d, p):
     return p[0] not in d and bool(FAZ_OUTRA.fullmatch(p[0]))
 
 
+def _so_abre(nome, dito):
+    """Ela mandou abrir, e o botão abre? «Faturar pedido da Bia», «Baixar pedido da Bia» e «Novo pedido da Bia» têm as palavras dela e fazem outra coisa."""
+    p, d = (re.findall(r"[a-z0-9]+", liso(x)) for x in (nome, dito)); return bool(p) and (p[0] in d or p[0] in ABRE_O_QUE_DIZ or not (INFINITIVO.fullmatch(p[0]) or FAZ_OUTRA.fullmatch(p[0]) or p[0] in ("novo", "nova", "new")))
+
+
 def _cabe(d, p):
     """«o pedido da Bia» é o «Abrir pedido de Bia»: as palavras que dizem algo estão todas lá, na mesma ordem («Cliente sem nota» não é «a nota do cliente»). «Baixar pedido de Bia», não: o botão faz uma coisa que ela não disse."""
     c, resto = [w for w in d if w not in VAZIAS], iter(p)
@@ -299,7 +304,7 @@ def um(parte, programas, contexto="", navegador=False, visivel=lambda dito: None
         return {"digitar": _original(parte, m.group(1)), "nome": "Digitando"}, contexto
     if m := CLICAR.fullmatch(f):
         fecha = m.group(1).startswith("fech")                  # «fecha as rotas» é o botão «Fechar rotas», nunca o «Rotas»
-        if a := visivel(("fechar " if fecha else "") + m.group(2)):
+        if (a := visivel(("fechar " if fecha else "") + m.group(2))) and (not re.match(r"abr|entr|vai", m.group(1)) or _so_abre(a[0], m.group(2))):
             return {"clicar": a, "nome": a[0]}, ""
     if a := _pelo_verbo(sem, visivel):
         return {"clicar": a, "nome": a[0]}, ""
@@ -332,6 +337,36 @@ def _botao_da_ordem(sem, visivel):
         if v == "ver" and len(c) > 1 and (a := visivel(" ".join(c))) and [w for w in re.findall(r"[a-z0-9]+", liso(a[0])) if w not in VAZIAS] == c:      # «mostra os clientes novos» é o «Clientes novos»; com uma palavra só («mostra as rotas»), pode ser outra coisa: é da IA
             return a
     return None
+
+
+_item = lambda t: [w for w in re.findall(r"[a-z0-9]+", liso(t)) if w not in VAZIAS]
+GERAIS = set("site pagina programa aplicativo janela guia navegador computador celular tela menu botao link item lugar".split())      # não são nome de lista: «abre o site da Leroy» não é o menu «Sites»
+APONTA = set("cima baixo lado meio topo fim final comeco inicio canto esquerda direita frente tras dentro outro outra primeiro primeira segundo segunda terceiro terceira ultimo ultima proximo proxima anterior seguinte".split())      # «o pedido de cima» está na tela dela: sair dali é perder o que ela aponta
+DA_LISTA = re.compile(PEDE + r"(?:abre|abra|abrir|mostra|mostre|mostrar|entra|entre|entrar|vai|acessa|acesse|acessar|ver|veja)(?: (?:em|no|na|o|a|para o|para a|pro|pra|me|um|uma))* ([a-z]{4,}) (?:de|do|da|dos|das) (.+?)(?: (?:por favor|ai|agora|para mim|pra mim))*")
+
+
+def plurais(p):
+    return {p[:-2] + "oes", p + "s"} if p.endswith("ao") else {p + "es"} if p[-1] in "rz" else {p[:-1] + "is"} if re.search(r"[aeou]l$", p) else {p[:-1] + "s"} if p.endswith("il") else {p + "es"} if p.endswith("s") else {p[:-1] + "ns"} if p.endswith("m") else {p + "s"}
+
+
+def da_lista(fala, visivel, nomes=()):
+    """«abre o relatório de vendas», sem ele na tela mas com o menu «Relatórios»: é lá que ele está. Devolve o botão da lista, ou None. Só o plural da palavra dela («Conta» não é onde fica a conta de luz), e só se nada na tela já fala do item."""
+    f = " ".join(re.findall(r"[a-z0-9]+", liso(fala))); m = DA_LISTA.fullmatch(f); item = _item(m[2]) if m else []
+    if not item or len(item) > 4 or m[1] in GERAIS or APONTA & set(item) or any(dito.search(f) for _, dito in SENSIVEIS) or any(set(item) <= set(_item(n[0])) for n in nomes):
+        return None
+    for p in sorted(plurais(m[1])):
+        if (a := visivel(p)) and re.fullmatch(p + r"(?: \d+)?", " ".join(re.findall(r"[a-z0-9]+", liso(a[0])))):      # «Pedidos 3»: o contador não muda o nome
+            return a
+    return None
+
+
+def na_lista(fala, visivel):
+    """Na lista que acabou de abrir, o item que ela pediu: o nome inteiro («Abrir pedido de Bia») ou só o item, igual («Vendas»)."""
+    m = DA_LISTA.fullmatch(" ".join(re.findall(r"[a-z0-9]+", liso(fala))))
+    if not m:
+        return None
+    a = visivel(f"{m[1]} {m[2]}") or (v if (v := visivel(m[2])) and _item(v[0]) == _item(m[2]) else None)
+    return a if a and _so_abre(a[0], f"{m[1]} {m[2]}") and not conferir_clique(a[0], "") and not tipo(a[0]) else None
 
 
 def clique_em(fala):

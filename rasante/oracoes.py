@@ -21,6 +21,12 @@ _limpa = lambda t: re.sub(rf"^(?:(?:{'|'.join(ENFEITE)})\b\W*)+", "", liso(t))
 _sem_volta = lambda t: bool(SEGURA.search(t) or any(r.search(t) for par in SENSIVEIS for r in par))
 
 
+def mira(texto):
+    """A ordem que ela está dizendo agora, ainda sem fim, se é das que só mostram ou mudam de lugar: a ave já pode ir voando até o botão. Só voa; clicar espera a ordem acabar."""
+    p = partes(texto); x = p[-1][2] if p else ""
+    return x if len(_pal(x)) > 1 and SOLTA.match(_limpa(x)) and not _sem_volta(liso(x)) and not ESPERA.search(liso(texto)) else ""
+
+
 class Emenda(str):
     """O que continua uma frase de que já se entregou uma parte: ela disse isto sem ver a tela nova, e não é resposta a pergunta nenhuma."""
 
@@ -66,16 +72,16 @@ class Oracoes:
         self.nova()
 
     def nova(self):
-        self.dadas, self.vistas = [], []
+        self.dadas, self.vistas, self.lidas = [], [], set()
 
     def parcial(self, texto, pode=True):
         """O texto cresceu: as ordens novas que já podem ser feitas. Cada uma só sai quando a transcrição a repete igual, ou quando ela já disse mais duas palavras da próxima: a última palavra ainda muda."""
-        l = adiantaveis(texto) if pode else []; antes, self.vistas = self.vistas, [_pal(x) for _, x in l]; novas = []
+        l = adiantaveis(texto) if pode else []; antes, self.vistas = self.vistas, [_pal(x) for _, x in l]; novas = []; lidas, p = set(self.lidas), partes(texto) if l else []; self.lidas.add(tuple(_pal(texto)))
         if self.dadas and self._ate(texto)[1] < self.dadas[-1][0]:
             return []
         seguinte = len(_pal(partes(texto)[-1][2])) if l else 0
         for i in range(len(self.dadas), len(l)):
-            if not (i < len(antes) and antes[i] == self.vistas[i] or i < len(l) - 1 or seguinte > 2):
+            if not (i < len(antes) and antes[i] == self.vistas[i] or i < len(l) - 1 or seguinte > 2 or seguinte > 1 and tuple(_pal(texto[:p[l[i][0] - 1][1]])) in lidas):      # «Abre os pedidos.» já foi lido assim, inteiro, um instante atrás: é a segunda vez
                 break
             self.dadas.append(l[i]); novas.append(Emenda(l[i][1]) if i else l[i][1])
         return novas

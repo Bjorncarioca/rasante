@@ -192,5 +192,119 @@ class NoMotor(unittest.TestCase):
         m, self.parcial = self.motor(fluxos=[{"id": "1", "frase": "Abre a loja e confere os pedidos"}]), "abre a loja e confere os"; self.assertFalse(m._adianta()); self.parcial = "abre a loja e abre os"; self.assertTrue(m._adianta())
 
 
+LOJA = {"/": {"Pedidos": "/p", "Relatórios": "/r", "Conta": "/k"}, "/r": {"Pedidos": "/p", "Relatórios": "/r", "Vendas": "/v", "Estoque": "/e"}, "/v": {"Semana 1": "/v"}, "/p": {"Pedidos": "/p", "Abrir pedido de Bia": "/b", "Cancelar pedido de Caio": "/x"}, "/b": {"Voltar": "/p"}, "/e": {}, "/k": {}}
+
+
+class MaisCedo(unittest.TestCase):
+    """O segundo acerto contra o Skydive (20/12/2026): a ordem sai na primeira confirmação, a ave voa antes do clique, e o item que mora numa lista do menu abre sem IA."""
+    def voar(self, *falas, ia=(), paginas=LOJA, dizendo=None, demora=.02):
+        t, ia = Site(paginas, demora), Ia(*ia); t.voou = []; t.adiantar = lambda x, y: t.voou.append(t.rotulo(x, y)["texto"]); f, dito = [list(x) for x in falas], []
+        v = Voo(t, ia, lambda: f.pop(0) if f else [], lambda q, d: dito.append((q, d)), reflexo=lambda x, nav: reflexos.ler(x, Programas(), True, t.visivel), clique_em=reflexos.clique_em); v.dizendo = dizendo; v.voar(lambda: not f); self.v = v; return t, ia
+
+    def test_lida_inteira_um_instante_antes_ja_e_a_segunda_vez(self):
+        o = Oracoes(); self.assertEqual(o.parcial("Vai em configurações."), []); self.assertEqual(o.parcial("Vai em configurações, entra em."), ["Vai em configurações"])
+        o = Oracoes(); self.assertEqual(o.parcial("Vai em confidência."), []); self.assertEqual(o.parcial("Vai em configurações, entra em."), [], "a primeira leitura era outra: espera repetir")
+        o = Oracoes(); o.parcial("Abre os pedidos."); o.nova(); self.assertEqual(o.parcial("Abre os pedidos e abre a"), [], "frase nova não herda a de antes")
+
+    def test_mira_so_no_que_so_mostra(self):
+        for f, m in (("Abre os pedidos.", "Abre os pedidos"), ("abre os pedidos, depois abre o pedido da Bia", "abre o pedido da Bia"), ("clica em enviar", ""), ("não abre os pedidos", ""), ("cadastra um cliente", ""), ("abre", ""), ("", ""), ("abre os pedidos, não, os clientes", "")): self.assertEqual(oracoes.mira(f), m, f)
+
+    def test_a_ave_voa_enquanto_ela_diz_e_so_clica_depois(self):
+        d = iter(["abre", "abre os", "abre os pedidos", "abre os pedidos", "abre os pedidos da"]); n = [0]
+        def dizendo(): n[0] += 1; return next(d, "")
+        t, ia = self.voar(*[[]] * 8, dizendo=dizendo); self.assertEqual((t.voou, t.feito, ia.ouviu), (["Pedidos"], [], []), "voou uma vez, não clicou e não chamou a IA")
+        t, ia = self.voar(*[[]] * 3, dizendo=lambda: "abre o relatório de vendas"); self.assertEqual((t.voou, t.feito), (["Relatórios"], []))
+        t, ia = self.voar(*[[]] * 3, dizendo=lambda: "cancela o pedido de Caio"); self.assertEqual((t.voou, t.feito), ([], []))
+
+    def test_o_item_que_mora_numa_lista_do_menu(self):
+        t, ia = self.voar([("abre o relatório de vendas", True)]); self.assertEqual((t.feito, ia.ouviu), (["Relatórios", "Vendas"], []))
+        t, ia = self.voar([("abre o pedido da Bia", True)]); self.assertEqual((t.feito, ia.ouviu), (["Pedidos", "Abrir pedido de Bia"], []))
+        t, ia = self.voar([("abre o relatório de vendas", False)], [], [("volta e abre o pedido da Bia", True)], ia=[[{"acao": "pronto", "diz": ""}]]); self.assertEqual(t.feito[:2], ["Relatórios", "Vendas"])
+
+    def test_se_nao_esta_na_lista_a_ia_segue_de_la(self):
+        t, ia = self.voar([("abre o relatório de compras", True)], ia=[[{"acao": "pronto", "diz": "Não há relatório de compras."}]]); self.assertEqual(t.feito, ["Relatórios"]); self.assertEqual(len(ia.ouviu), 1); self.assertIn("cliquei em «Relatórios»", ia.ouviu[0])
+        t, ia = self.voar([("abre o pedido do Caio", True)], ia=[[{"acao": "pronto", "diz": ""}]]); self.assertEqual(t.feito, ["Pedidos"], "«Cancelar pedido de Caio» não é abrir o pedido dele")
+
+    def test_quando_a_lista_nao_e_o_caminho(self):
+        for f in ("abre a conta de luz", "apaga o pedido da Bia", "abre o envio de dinheiro", "cancela o pedido da Bia"):
+            t, ia = self.voar([(f, True)], ia=[[{"acao": "pronto", "diz": ""}]]); self.assertEqual(t.feito, [], f)
+        duas = {"/": {"Pedidos": "/p", "Ana Costa": "/a", "Ana Alencar": "/b"}, "/p": {}, "/a": {}, "/b": {}}
+        t, ia = self.voar([("abre o pedido da Ana", True)], ia=[[{"acao": "pronto", "diz": ""}]], paginas=duas); self.assertEqual(t.feito, [], "o item já está à vista, e há duas: quem olha é a IA")
+
+    def test_plurais(self):
+        for a, b in (("relatorio", "relatorios"), ("configuracao", "configuracoes"), ("vendedor", "vendedores"), ("canal", "canais"), ("imagem", "imagens"), ("cliente", "clientes")): self.assertIn(b, reflexos.plurais(a))
+
+
+class RevisaoDois(unittest.TestCase):
+    """O que a segunda revisão de 20/12/2026 achou: cada uma falhava."""
+    voar = MaisCedo.voar
+    OK = [[{"acao": "pronto", "diz": "ok"}]] * 2
+
+    def test_o_que_ela_aponta_e_o_que_nao_e_lista(self):
+        menu = {n: "/x" for n in ("Pedidos", "Sites", "Páginas", "Programas", "Aplicativos", "Fotos")}
+        for f in ("abre o pedido de cima", "abre o pedido do meio", "mostra a foto do lado", "abre o site da Leroy", "abre a página do Instagram", "abre o programa da Receita", "abre o aplicativo do banco", "abre o pedido da Bia se chegar", "abre o pedido da Bia, não, o da Ana"):
+            t, ia = self.voar([(f, True)], ia=self.OK, paginas={"/": menu, "/x": {}}); self.assertEqual((t.feito, len(ia.ouviu)), ([], 1), f)
+
+    def test_ja_nessa_lista_nao_aperta_o_menu_de_novo(self):
+        tabela = {"/": {"Pedidos": "/p"}, "/p": {"Pedidos": "/p", "Abrir": "/x"}, "/x": {}}      # a linha da Bia é só texto: entre os botões, ninguém fala dela
+        t, ia = self.voar([("abre os pedidos", True)], [], [("abre o pedido da Bia", True)], ia=self.OK, paginas=tabela); self.assertEqual((t.feito, len(ia.ouviu)), (["Pedidos"], 1), "apertar de novo recarrega a página e leva o filtro dela")
+        era = Site.jan; Site.jan = "(3) Pedidos - Painel"
+        try: t, ia = self.voar([("abre o pedido da Bia", True)], ia=self.OK, paginas=tabela)
+        finally: Site.jan = era
+        self.assertEqual((t.feito, len(ia.ouviu)), ([], 1), "o título já diz que é a lista")
+
+    def test_na_lista_so_o_botao_que_abre(self):
+        for b in ("Faturar pedido da Bia", "Baixar pedido da Bia", "Imprimir pedido da Bia", "Novo pedido da Bia"):
+            t, ia = self.voar([("abre o pedido da Bia", True)], ia=self.OK, paginas={"/": {"Pedidos": "/p"}, "/p": {"Pedidos": "/p", b: "/x"}, "/x": {}}); self.assertEqual(t.feito, ["Pedidos"], b)
+            t, ia = self.voar([("abre o pedido da Bia", True)], ia=self.OK, paginas={"/": {b: "/x"}, "/x": {}}); self.assertEqual(t.feito, [], b)
+        for b in ("Ver pedido da Bia", "Pedido da Bia", "Detalhes do pedido da Bia"): self.assertEqual(self.voar([("abre o pedido da Bia", True)], paginas={"/": {"Pedidos": "/p"}, "/p": {"Pedidos": "/p", b: "/x"}, "/x": {}})[0].feito, ["Pedidos", b])
+        self.assertEqual(self.voar([("clica em pedido da Bia", True)], paginas={"/": {"Baixar pedido da Bia": "/x"}, "/x": {}})[0].feito, ["Baixar pedido da Bia"], "mandou clicar: o nome é o do botão")
+
+    def test_duas_ordens_na_mesma_frase(self):
+        t, ia = self.voar([("abre o relatório de vendas e mostra a semana 1", True)]); self.assertEqual((t.feito, ia.ouviu), (["Relatórios", "Vendas", "Semana 1"], []))
+        t, ia = self.voar([("abre o relatório de vendas e me fala o total", True)], ia=self.OK, paginas={**LOJA, "/": LOJA["/r"]}); self.assertEqual(t.feito, [], "«Vendas» já está à vista: não é para apertar «Relatórios»")
+
+    def test_com_a_mao_no_mouse_so_a_ave_vai(self):
+        pousou, f = [], [[]] * 3; t = Site(LOJA, .02); t.voou = []; t.adiantar = lambda x, y: t.voou.append((x, y)); t.apontar = lambda x, y: pousou.append(t.rotulo(x, y)["texto"]); t.quieto = lambda s=1.6: s <= 1; t.retomar = lambda: t.voou.append("retomou")
+        f = list(f); v = Voo(t, Ia(), lambda: f.pop(0) if f else [], reflexo=lambda x, nav: reflexos.ler(x, Programas(), True, t.visivel), clique_em=reflexos.clique_em); v.dizendo = lambda: "abre os pedidos"; v.voar(lambda: not f); self.assertEqual((t.voou, pousou), ([], ["Pedidos"]), "usou o mouse há um segundo: o ponteiro fica com ela")
+
+    def test_plurais_que_faltavam(self):
+        for a, b in (("perfil", "perfis"), ("funil", "funis"), ("pais", "paises")): self.assertIn(b, reflexos.plurais(a))
+
+    def test_um_erro_nao_deixa_a_ave_mirando_a_frase_velha(self):
+        import contextlib, io
+        from rasante import ouvidos as o
+        antes = o.Fala.carregar, o.Fala.escrever; o.Fala.carregar = classmethod(lambda c: None); o.Fala.escrever = classmethod(lambda c, p: p if isinstance(p, str) else "")
+        def ouviu(t, fim):
+            if fim: raise ValueError
+        try:
+            x = o.Ouvido(type("F", (), {"iniciar": lambda s: None, "encerrar": lambda s: None, "ler": lambda s: time.sleep(.01)})(), adianta=lambda: True, ao_ouvir=ouviu); x._acertar = lambda t: t; x.corte.pausa = 0
+            with contextlib.redirect_stderr(io.StringIO()):
+                th = threading.Thread(target=x._vigiado, args=(x._escrever,), daemon=True); th.start(); x.pedidos.put(("parcial", "abre os pedidos", 0)); time.sleep(.05); self.assertEqual(x.dizendo(), "abre os pedidos"); x.pedidos.put(("fecha", "abre os pedidos", 0, 0)); time.sleep(.2)
+            self.assertEqual(x.dizendo(), ""); x.encerrar.set(); th.join(1)
+        finally: o.Fala.carregar, o.Fala.escrever = antes
+
+
+class NucleosRapidos(unittest.TestCase):
+    def test_pede_uma_vez_e_devolve_no_fim(self):
+        from rasante import pressa
+        p, era = [], pressa._pedir; pressa._pedir = lambda sim: p.append(sim)
+        try:
+            with pressa.Pressa():
+                with pressa.Pressa(): self.assertEqual(p, [True])
+                self.assertEqual(p, [True], "a transcrição acabou, e a sessão continua com pressa")
+            self.assertEqual(p, [True, False])
+            with self.assertRaises(ValueError):
+                with pressa.Pressa(): raise ValueError
+            self.assertEqual(p, [True, False] * 2, "erro no meio também devolve")
+        finally: pressa._pedir = era
+
+    @unittest.skipUnless(sys.platform == "win32", "só o Windows tem os dois tipos de ritmo")
+    def test_o_windows_aceita(self):
+        from rasante import pressa
+        try: self.assertTrue(pressa._pedir(True))
+        finally: self.assertTrue(pressa._pedir(False))
+
+
 if __name__ == "__main__":
     unittest.main()

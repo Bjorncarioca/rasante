@@ -208,6 +208,11 @@ class Voo:
             acoes, resto = [{"clicar": alvo, "nome": alvo[0]}], ""
         if not acoes and self.habitos and not self.professor and (passos := self.habitos.caminho(fala, self._lugar())):
             return self._refazer(fala, passos)
+        p = oracoes.partes(str(fala)) if not acoes else []; primeira, sobra = (p[0][2], oracoes.LIGA.sub("", str(fala)[p[1][0]:]).strip()) if len(p) > 1 else (fala, ""); lista = self._da_lista(primeira) if not acoes and self.reflexo and not self.professor and not oracoes.ESPERA.search(travas.liso(fala)) else None
+        if lista and emenda and recente and self._ja_estava(lista):
+            lista = None
+        if lista:                                              # «abre o relatório de vendas»: primeiro o menu «Relatórios», e lá o «Vendas»
+            acoes, resto = [{"clicar": lista, "nome": lista[0]}], fala
         if self.professor and any(a.get("especial") not in SO_SEU and "criar" not in a for a in acoes):      # o atalho que mexe no computador vai para a IA, que mostra o caminho
             acoes, resto = [a for a in acoes if a.get("especial") in SO_SEU or "criar" in a], fala
         foto = None
@@ -240,11 +245,20 @@ class Voo:
             if not certo:                                      # não deu: a IA assume o pedido inteiro, sabendo o que já foi feito
                 return "; ".join(feitos), fala
             self._primeira(); self.avisar("agiu", r)
+            if lista:
+                lista, alvo = None, self._chegar() and reflexos.na_lista(primeira, getattr(self.tela, "visivel", lambda n: None))
+                if alvo and not self._ja_estava(alvo) and not self.cancelar.is_set() and not self.parar():
+                    acoes.append({"clicar": alvo, "nome": alvo[0]}); resto = sobra
         if clicou and not resto and not self._tentar(lambda: getattr(self.tela, "fez_efeito", lambda espera: True)(1.2))[0]:
             if lembrado:
                 self.habitos.esquecer(fala, self._lugar())
             return "; ".join(feitos) + ". A tela não mudou", fala
         return "; ".join(feitos), resto
+
+    def _da_lista(self, fala):
+        """O botão do menu em que mora o item que ela pediu, ou None. Já está nessa lista, pelo título ou pelo último clique? Então não: apertar o menu de novo recarrega a página e leva o filtro e o lugar em que ela estava; quem procura o item ali é a IA."""
+        a = reflexos.da_lista(fala, getattr(self.tela, "visivel", lambda n: None), getattr(self.tela, "nomes", list)()); pal = lambda t: [w for w in re.findall(r"[a-z0-9]+", travas.liso(t)) if not w.isdigit()]
+        return a if a and not set(pal(a[0])) <= set(pal(self._janela())) and not (pal(self.clicado) == pal(a[0]) and time.perf_counter() - self.t_clique < 180) else None
 
     def _chegar(self):
         """Depois de um clique ou de abrir algo: espera a tela nova parar e lê o que há nela. Falso = não deu para ler; quem olha é a IA."""
@@ -397,6 +411,21 @@ class Voo:
     def _lugar(self):
         """Onde ela está, para lembrar dos botões: o nome do site ou do programa, que fica no fim do título."""
         return limpo(self._janela()).split(" - ")[-1].split(" | ")[-1].split(" · ")[-1].strip()[:40]
+
+    LARGOU = 3                                                # segundos sem ela tocar no mouse nem no teclado, para o ponteiro poder sair antes de a ordem acabar
+    dizendo, _mirou = None, ("", None)                        # `dizendo()`: o que ela está falando agora, com a frase aberta; a última ordem olhada, e para onde a ave foi
+
+    def _mirar(self):
+        """Ela ainda está dizendo «abre os pedidos»: a ave já voa até o botão. Só voa: quem clica é a ordem inteira, com as conferências de sempre."""
+        x = oracoes.mira(self.dizendo()) if self.dizendo and not self.professor and not self.confirmar and not self.aberta else ""
+        if not x or x == self._mirou[0] or self.ocupada() or time.perf_counter() - self.t_acao < .6:
+            return
+        a = self._atalhos(x)[0]; alvo = a[0].get("clicar") if a else self._da_lista(x); ponto = alvo and (round(alvo[1] + alvo[3] / 2), round(alvo[2] + alvo[4] / 2)); antes, self._mirou = self._mirou[1], (x, ponto)
+        if ponto and ponto != antes:
+            if getattr(self.tela, "quieto", lambda s: True)(self.LARGOU):
+                self._assumir(); self._adiantar(*ponto)
+            else:                                              # ela usou o mouse ou o teclado agora há pouco, e ainda nem acabou de falar: só a ave vai, e o ponteiro fica com ela
+                getattr(self.tela, "apontar", lambda *p: None)(*ponto)
 
     def _apostar(self):
         """Ela respirou: a IA já começa a pensar na frase até aqui, sem agir. Era o fim mesmo? Ganhou-se a espera. Ela continuou? Joga-se fora."""
@@ -899,6 +928,8 @@ class Voo:
         elif self._parada():
             self.ativo, self.feito = False, ""
         novas, self.novas = self.novas, []; emenda, julgar = bool(novas) and isinstance(novas[0][0], oracoes.Emenda), False
+        if novas:
+            self._mirou = "", None
         if novas and not emenda:
             self.ja = ""
         if novas and self.comeco:
@@ -950,7 +981,7 @@ class Voo:
         if not novas and not self.ativo:
             if acabou():
                 return False
-            self._apostar(); getattr(self.cerebro, "renovar", lambda: None)(); time.sleep(.01); return True
+            self._apostar(); self._mirar(); getattr(self.cerebro, "renovar", lambda: None)(); time.sleep(.01); return True
         if novas and not self.confirmar and not self.ativo and travas.sem_perguntar(novas[-1][0]) and travas.confirmou(novas[-1][0]) and dela(novas[-1][0]):      # dito fora de uma pergunta: é ordem dela do mesmo jeito. Outro programa não libera nada
             self.livre, self.pedido = True, ""; self.avisar("diz", "Combinado: até fechar, só pergunto antes de pagar algo que você não pediu."); return True
         if novas and not self.confirmar and not self.ativo and (volta := self.memoria.retomar(" ".join(t for t, _ in novas))):      # «continua»: é o pedido de antes

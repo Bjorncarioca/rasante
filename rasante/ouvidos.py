@@ -6,6 +6,7 @@ from . import travas
 from .comandos import FIXOS, Pontos
 from .medidor import Medidor
 from .oracoes import Oracoes
+from .pressa import Pressa
 from .vozes import aparar
 
 TAXA = 16000
@@ -23,15 +24,16 @@ class Fala:
         with cls._trava:
             if cls._m is None:
                 import onnx_asr, onnxruntime as ort
-                o = ort.SessionOptions(); o.intra_op_num_threads = min(6, max(2, (os.cpu_count() or 4) // 2))
+                o = ort.SessionOptions(); o.intra_op_num_threads = min(8, max(2, (os.cpu_count() or 4) // 2))
                 cls._m = onnx_asr.load_model("nemo-parakeet-tdt-0.6b-v3", PASTA, quantization="int8", sess_options=o, providers=["CPUExecutionProvider"]); cls._m.recognize(np.zeros(TAXA, np.float32), sample_rate=TAXA)
         return cls._m
 
     @classmethod
     def escrever(cls, pcm):
         """O texto. Guarda em `som` o que o modelo ouviu, para a segunda pergunta (`comandos.py`) sem ouvir de novo."""
-        m = cls.carregar().asr; e, n = m._encode(*m._preprocessor(pcm[None], np.array([len(pcm)], np.int64))); e = e[0][:n[0]]
-        pecas = list(next(m._decoding(e[None], np.array([len(e)])))[0]); cls.som = e, pecas
+        with Pressa():
+            m = cls.carregar().asr; e, n = m._encode(*m._preprocessor(pcm[None], np.array([len(pcm)], np.int64))); e = e[0][:n[0]]
+            pecas = list(next(m._decoding(e[None], np.array([len(e)])))[0]); cls.som = e, pecas
         return travas.com_nome(" ".join(m._decode_tokens(pecas, None, None).text.split()))
 
     @classmethod
@@ -244,7 +246,7 @@ class Ouvido:
                 vistas += 1; self.provas.put((self.frase, self.corte.buf, 0))
             if r == "pausa":                                   # calou: transcreve já, sem esperar a pausa acabar, e a foto da tela é deste instante
                 self.ao_respirar(); self.pedidos.put(("respiro", self.corte.buf, agora))
-            elif self.corte.n >= 18 and agora - ultima > max(.3, 4 * self.custo) and self.pedidos.empty():      # falando: até 3 vezes por segundo, e menos numa máquina lenta: serve só para a frase ir aparecendo, e a última transcrição não pode pegar fila
+            elif self.corte.n >= 18 and self.corte.mudo == 0 and self.pedidos.empty() and agora - ultima > max(.25, (1.5 if self.custo < .4 and self.adianta() else 4) * self.custo):      # falando: até 3 vezes por segundo, e menos numa máquina lenta: serve só para a frase ir aparecendo, e a última transcrição não pode pegar fila
                 ultima = agora; self.pedidos.put(("parcial", self.corte.buf, agora))
 
     def _serve(self, texto, frase, espera=0.0, contar=False):
@@ -266,7 +268,7 @@ class Ouvido:
         return certa or (f"{texto} (pelo som, lembra «{lembra}»)" if lembra in FIXOS else texto)
 
     def _escrever(self):
-        feito, texto, certa = 0, "", None                                    # quantas amostras a última transcrição já cobriu
+        feito, texto, certa, self._dizendo = 0, "", None, ""                 # quantas amostras a última transcrição já cobriu
         while not self.encerrar.is_set():
             try:
                 q, pcm, quando, *frase = self.pedidos.get(timeout=.2)
@@ -278,8 +280,9 @@ class Ouvido:
                     certa = self._acertar(texto)
                     if self.corte.mudo >= 4 and self._serve(certa, self.frase):
                         self._respiro = (quando, self.oracoes.resto(certa) or certa)
+                self._dizendo = ""
                 if texto and self._serve(texto, self.frase):
-                    self.ao_ouvir(texto, False)
+                    self.ao_ouvir(texto, False); self._dizendo = texto
                     for ordem in self.oracoes.parcial(texto, self.adianta() and self._e_ela(self.frase)):
                         self.calou = time.perf_counter(); self.prontas.put((ordem, False))
                 continue
@@ -296,11 +299,17 @@ class Ouvido:
                     if falta:
                         self.calou = quando; self.prontas.put((falta, True))
                     self.ao_ouvir(texto.split(" (pelo som")[0], True)
-            feito, texto, certa, self._parcial = 0, "", None, ""; self.oracoes.nova()
+            feito, texto, certa, self._parcial, self._dizendo = 0, "", None, "", ""; self.oracoes.nova()
 
     def aberta(self):
         """Há uma frase em andamento (ou já fechada e ainda sendo escrita)?"""
         return self.corte.n > 0 or not self.pedidos.empty() or not self.prontas.empty()
+
+    _dizendo = ""
+
+    def dizendo(self):
+        """O que ela está dizendo agora, com a frase aberta, se já se sabe que é ela e se pode ir adiantando."""
+        return self._dizendo if self._dizendo and self.adianta() and self._e_ela(self.frase) else ""
 
     def no_meio(self):
         """Ela ainda está dizendo a frase de que já se fez uma parte? Falar agora fecharia o ouvido, e o resto da frase se perderia."""

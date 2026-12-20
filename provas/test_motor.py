@@ -310,7 +310,7 @@ class Parte2(Motor):
         self.assertEqual(self.abertos, list(u)); self.abertos.clear()
 
     def test_aprende_com_o_uso_e_a_rotina_ja_funciona(self):
-        from provas.test_aprender import semana; self.com_uso(semana); self.m.programas.nomes = {"zoho workplace": "z.lnk"}; self.m.programas.pronto.set()
+        from provas.test_aprender import semana; self.com_uso(semana); self.m.programas.pronto.wait(20); self.m.programas.nomes = {"zoho workplace": "z.lnk"}      # a leitura do menu Iniciar, que corre por trás, apagava este
         self.abre(pasta=self.pasta, aprender=True, diario=True); self.ate(lambda v: v["tipo"] == "aprendido"); self.assertEqual(reflexos.SITES["loja azul"], "https://painel.lojaazul.com.br/pedidos"); self.assertNotIn("zoho", reflexos.SITES); self.assertNotIn("painel.lojaazul.com.br", reflexos.CONHECIDOS)
         Ouvido.ultimo.f.put("Bom dia."); self.abriu(reflexos.SITES["gmail"], reflexos.SITES["loja azul"]); Ouvido.ultimo.f.put("Abre a Loja Azul."); self.abriu(reflexos.SITES["loja azul"])
         n = len(self.vistos); self.manda(tipo="aprender"); fim = time.time() + 3      # o painel pediu: olha já, mesmo tendo acabado de olhar
