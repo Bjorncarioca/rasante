@@ -2,7 +2,7 @@
 numa frase de cinco segundos (medido contra o Skydive em 20/12/2026: ele clicava 1 a 2,4 s depois de ela COMEÇAR a falar).
 Só segue antes da hora o que se desfaz com um «volta»: abrir, entrar, clicar, procurar. Enviar, pagar, apagar, texto ditado, condição («se», «quando») e correção («não, o outro») esperam ela acabar."""
 import re
-from .travas import A_TOA, MANDA, SENSIVEIS, liso
+from .travas import A_TOA, DITA, MANDA, SENSIVEIS, liso
 
 # só sai antes da hora o que COMEÇA com um destes: mostra ou muda de lugar. O resto («faz um pix…», «liga para a Ana», «lembra que eu prefiro…», «o João chegou em casa») espera a frase inteira: uma lista do que é proibido sempre esquece alguma coisa
 SOLTA = re.compile(r"(?:abr(?:e|a|ir)|acess(?:a|e|ar)|entr(?:a|e|ar)|vai|va|vamos|clic(?:a|ar)|clique|apert(?:a|e|ar)|toca|toque|tocar|mostr(?:a|e|ar)|ve|ver|veja|procur(?:a|e|ar)|pesquis(?:a|e|ar)|busca|busque|buscar|ach(?:a|e|ar)|encontr(?:a|e|ar)|volt(?:a|e|ar)|sob(?:e|a)|desc(?:e|a)|rol(?:a|e|ar)|open|go|click|show|find|search|scroll)\b")
@@ -29,6 +29,28 @@ def mira(texto):
 
 class Emenda(str):
     """O que continua uma frase de que já se entregou uma parte: ela disse isto sem ver a tela nova, e não é resposta a pergunta nenhuma."""
+
+
+class Preparo(Emenda):
+    """O começo de uma ordem que ela ainda está ditando («cadastra um cliente novo», e os dados vêm vindo): só serve para deixar a tela pronta. A frase inteira chega depois, e é ela que vale."""
+
+
+MONTA = re.compile(r"(?:cadastr(?:a|e|ar)|adicion(?:a|e|ar)|inclu(?:i|a|ir)|registr(?:a|e|ar)|preench(?:e|a|er)|lanc(?:a|e|ar)|cri(?:a|e|ar))\b")
+OBRA = re.compile(r"\b(?:image\w*|fotos?|videos?|desenh\w*|figuras?|textos?|artes?|musicas?|poemas?|legendas?|piadas?|listas?|resumos?|roteiros?|posts?|carrosse(?:l|is)|banners?|logos?|slides?|frases?|nomes?|ideias?|rotinas?|comandos?|atalhos?|fluxos?)\b")      # «cria uma imagem de…», «cria uma lista de…»: quem cria é ele, não há formulário para abrir. «Cria a rotina reunião, abre…» é ela ensinando
+
+
+LONGAS = DITA | set("anota anote fala fale diz diga avisa avise pergunta pergunte comenta comente publica publique posta poste coloca coloque poe ponha bota bote faz faca resume resuma agenda agende marca marque lembra lembre pede peca".split())
+
+
+def e_ordem(texto):
+    """Alguma ordem da frase leva um texto ou dados dela («manda para a Ana que…», «abre o WhatsApp e escreve…», «cadastra um cliente…»)? Só essas são compridas. «Abre o Gmail» com a televisão ligada não é: esperar o dobro atrasaria a ordem curta."""
+    return any((p := _pal(_limpa(x))) and (p[0] in LONGAS or MONTA.match(p[0])) for *_, x in partes(texto))
+
+
+def preparo(texto):
+    """«Cadastra um cliente novo, nome João Silva, e-mail…» → «Cadastra um cliente novo», assim que ela começa a ditar os dados. '' se não é ditado de formulário."""
+    m = re.match(r"[^,:;.]+", texto); x = m[0].strip() if m else ""
+    return x if 2 <= len(_pal(x)) <= 8 and len(_pal(texto[m.end():])) >= 2 and MONTA.match(_limpa(x)) and not OBRA.search(liso(x)) and not ESPERA.search(liso(texto)) else ""
 
 
 def _igual(a, b):
@@ -72,10 +94,12 @@ class Oracoes:
         self.nova()
 
     def nova(self):
-        self.dadas, self.vistas, self.lidas = [], [], set()
+        self.dadas, self.vistas, self.lidas, self.preparou = [], [], set(), ""
 
     def parcial(self, texto, pode=True):
         """O texto cresceu: as ordens novas que já podem ser feitas. Cada uma só sai quando a transcrição a repete igual, ou quando ela já disse mais duas palavras da próxima: a última palavra ainda muda."""
+        if pode and not self.dadas and not self.preparou and (x := preparo(texto)):
+            self.preparou = x; return [Preparo(x)]
         l = adiantaveis(texto) if pode else []; antes, self.vistas = self.vistas, [_pal(x) for _, x in l]; novas = []; lidas, p = set(self.lidas), partes(texto) if l else []; self.lidas.add(tuple(_pal(texto)))
         if self.dadas and self._ate(texto)[1] < self.dadas[-1][0]:
             return []
@@ -98,4 +122,4 @@ class Oracoes:
     def resto(self, texto):
         """O que falta entregar da frase, com as palavras e a pontuação dela. Se a transcrição final mudou uma ordem já entregue, vai dela em diante: abrir de novo não faz mal, e ficar no pedido da Bia quando ela disse Lia faz."""
         p, ini = self._ate(texto)
-        return texto if not self.dadas else Emenda(texto if not ini else LIGA.sub("", texto[p[ini][0]:]).strip() if ini < len(p) else "")
+        return (Emenda(texto) if self.preparou else texto) if not self.dadas else Emenda(texto if not ini else LIGA.sub("", texto[p[ini][0]:]).strip() if ini < len(p) else "")

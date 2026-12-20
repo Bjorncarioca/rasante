@@ -5,7 +5,7 @@ import numpy as np
 from . import travas
 from .comandos import FIXOS, Pontos
 from .medidor import Medidor
-from .oracoes import Oracoes
+from .oracoes import Oracoes, e_ordem
 from .pressa import Pressa
 from .vozes import aparar
 
@@ -70,14 +70,16 @@ class Corte:
             self.n, self.mudo = self.voz, 0
             return "comecou"
         self.buf = np.concatenate([self.buf, bloco]); self.n += alto; self.mudo = 0 if alto else self.mudo + 1
-        if self.mudo >= self.pausa + (10 if self.nivel is not None else 0) or len(self.buf) >= MAXIMO_S * TAXA:
+        if self.mudo >= self.pausa + (10 if self.nivel is not None else 0) or len(self.buf) >= self.maximo * TAXA:
             n = self.n; frase = self.fechar()
             return frase if n >= 8 else "nada"                  # menos de 0,16 s de som alto é estalo, tosse, tecla
         return "pausa" if self.mudo == 4 else "falando"
 
+    maximo = MAXIMO_S                                         # a conversa dos outros não acaba nunca: corta. A ordem comprida que ela dita tem o dobro (`Ouvido._escrever`): cortada no meio, a IA recebia metade da mensagem
+
     def fechar(self, sobra=0):
         """A frase até aqui, sem as últimas `sobra` amostras. A próxima começa do zero."""
-        frase = self.buf[:len(self.buf) - sobra]; self.buf, self.n, self.voz, self.mudo, self.nivel = np.zeros(0, np.float32), 0, 0, 0, None; return frase
+        frase = self.buf[:len(self.buf) - sobra]; self.buf, self.n, self.voz, self.mudo, self.nivel, self.maximo = np.zeros(0, np.float32), 0, 0, 0, None, MAXIMO_S; return frase
 
     def ficar(self, amostras):
         """Larga o que veio antes: era de outra pessoa."""
@@ -281,6 +283,8 @@ class Ouvido:
                     if self.corte.mudo >= 4 and self._serve(certa, self.frase):
                         self._respiro = (quando, self.oracoes.resto(certa) or certa)
                 self._dizendo = ""
+                if q == "parcial" and len(pcm) > 8 * TAXA and self.corte.n and e_ordem(texto):
+                    self.corte.maximo = 2 * MAXIMO_S
                 if texto and self._serve(texto, self.frase):
                     self.ao_ouvir(texto, False); self._dizendo = texto
                     for ordem in self.oracoes.parcial(texto, self.adianta() and self._e_ela(self.frase)):
@@ -313,7 +317,7 @@ class Ouvido:
 
     def no_meio(self):
         """Ela ainda está dizendo a frase de que já se fez uma parte? Falar agora fecharia o ouvido, e o resto da frase se perderia."""
-        return bool(self.oracoes.dadas)
+        return bool(self.oracoes.dadas or self.oracoes.preparou)
 
     def respiro(self):
         """(quando, texto) se ela acabou de fazer uma pausa curtinha: pode ser o fim da frase, pode não ser."""

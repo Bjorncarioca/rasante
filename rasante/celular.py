@@ -46,9 +46,9 @@ def _instrucoes():
     s = SISTEMA
     for de, para in (
             ("opera o computador para a pessoa enquanto ela fala", "opera o celular Android da pessoa enquanto ela fala"),
-            ("clicar #N (o número do item na lista «Botões desta janela»)\n", ""),      # no celular não há lista numerada: só o ponto
-            ("- Quando vier a lista «Botões desta janela», o que estiver nela se clica pelo número: «clicar #12» («duplo #12» para dois cliques). É o botão certo, sem errar a mira, e o programa confere antes se ele continua ali. X e Y só para o que não está na lista (imagem, mapa, um ponto de um desenho).\n", ""),
-            ("«clicar #4 Configurações» e «entrar Privacidade»", "«clicar 360 900 Configurações» e «entrar Privacidade»"),
+            ("clicar NOME #N (o nome e o número do item, como estão na lista «Botões desta janela»)\n", ""),      # no celular não há lista numerada: só o ponto
+            ("- Quando vier a lista «Botões desta janela», o que estiver nela se clica pelo nome e pelo número da mesma linha: «clicar Rotas #12» («duplo Rotas #12» para dois cliques). É o botão certo, sem errar a mira: o programa confere se os dois batem e se ele continua ali. X e Y só para o que não está na lista (imagem, mapa, um ponto de um desenho).\n", ""),
+            ("«clicar Configurações #4» e «entrar Privacidade»", "«clicar 360 900 Configurações» e «entrar Privacidade»"),
             ("duplo X Y texto do alvo\n", "duplo X Y texto do alvo (tocar e SEGURAR)\n"),
             ("tecla Enter (várias vezes: tecla Up 10)", "tecla Voltar (existem: Voltar, Inicio, Recentes, Notificacoes, AjustesRapidos, Enter, Backspace, Ctrl+A, Ctrl+C, Ctrl+V, VolumeUp, VolumeDown, Bloquear; várias vezes: tecla Backspace 10)"),
             ("abrir https://... ou o nome de um programa instalado", "abrir https://... ou o nome de um aplicativo instalado"),

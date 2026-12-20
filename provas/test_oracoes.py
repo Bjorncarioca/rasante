@@ -4,6 +4,7 @@ from pathlib import Path
 sys.path[:0] = [str(Path(__file__).resolve().parent.parent), str(Path(__file__).resolve().parent)]
 from rasante import oracoes, reflexos, travas
 from rasante.oracoes import Oracoes
+from rasante import voo as voo_
 from rasante.voo import Voo
 from test_base import Falso, Ia
 
@@ -23,7 +24,7 @@ class Ordens(unittest.TestCase):
 
     def test_o_que_tem_de_esperar_ela_acabar(self):
         for f in ("clica em comprar e confirma", "abre os pedidos, não, abre os clientes", "escreve para a Ana: abre a porta e entra", "se tiver mensagem nova, abre o WhatsApp e responde", "quando chegar o e-mail, abre ele e me avisa", "manda oi para a Ana e abre o Instagram", "apaga o primeiro e abre o segundo",
-                  "cadastra um cliente novo: nome João Silva e salva", "responde que sim e volta", "desativa o histórico e volta", "abre os pedidos quer dizer os clientes e clica no primeiro", "paga o boleto e fecha a aba", "publica o post e abre o perfil"): self.assertEqual(falar(f), ([], f), f)
+                  "responde que sim e volta", "desativa o histórico e volta", "abre os pedidos quer dizer os clientes e clica no primeiro", "paga o boleto e fecha a aba", "publica o post e abre o perfil"): self.assertEqual(falar(f), ([], f), f)
         self.assertEqual(falar("abre o Gmail e apaga o e-mail do Carlos e abre o WhatsApp"), ([(6, "abre o Gmail")], "apaga o e-mail do Carlos e abre o WhatsApp"), "o que vem depois do que não tem volta também espera")
         self.assertEqual(falar("abre os pedidos e clica no primeiro", pode=False), ([], "abre os pedidos e clica no primeiro"))
 
@@ -304,6 +305,123 @@ class NucleosRapidos(unittest.TestCase):
         from rasante import pressa
         try: self.assertTrue(pressa._pedir(True))
         finally: self.assertTrue(pressa._pedir(False))
+
+
+CAD = {"/": {"Clientes": "/c", "Pedidos": "/p"}, "/c": {"Novo cliente": "/n", "Clientes": "/c"}, "/n": {"Nome": "/n", "Salvar": "/ok", "Cadastrar": "/ok", "Excluir rascunho": "/x"}, "/ok": {}, "/p": {}, "/x": {}}
+DITA = "Cadastra um cliente novo, nome João Silva, cidade Belo Horizonte, e salva"
+cl = lambda n, i: {"acao": "clicar", "alvo": n, "x": 50, "y": 40 + 60 * i}
+
+
+class Ditando(unittest.TestCase):
+    """«Cadastra um cliente novo, nome João…»: a tela fica pronta enquanto ela dita, e nada se digita nem salva antes da frase inteira (20/12/2026)."""
+    def voar(self, *falas, ia=(), lento=0.0):
+        t, ia_ = Site(CAD, .01), Ia(*ia); f, dito = [list(x) for x in falas], []
+        if lento:
+            era = ia_.decidir
+            def decidir(foto, texto, **k):
+                fim = time.perf_counter() + lento
+                while "AINDA ESTÁ DITANDO" in texto and time.perf_counter() < fim:
+                    if k["largar"](): raise voo_.Cancelado
+                    time.sleep(.004)
+                return era(foto, texto, **k)
+            ia_.decidir = decidir
+        v = Voo(t, ia_, lambda: f.pop(0) if f else [], lambda q, d: dito.append((q, d)), reflexo=lambda x, nav: reflexos.ler(x, Programas(), True, t.visivel), clique_em=reflexos.clique_em); v.voar(lambda: not f); self.v, self.dito = v, dito; return t, ia_
+
+    def test_o_que_e_ditado(self):
+        for f, p in ((DITA, "Cadastra um cliente novo"), ("Rasante, adiciona um produto: caneta azul, dez unidades", ""), ("adiciona um produto: caneta azul, dez unidades", "adiciona um produto"), ("cria uma imagem, um gato de chapéu azul", ""), ("cadastra um cliente novo", ""), ("cadastra um cliente novo, nome", ""),
+                     ("se ele pagar, cadastra o cliente novo", ""), ("cadastra um cliente, não, um fornecedor", ""), ("manda mensagem para a Ana, diz que eu vou", ""), ("apaga o cliente, o João Silva", ""), ("anota um recado, ligar para o João", "")): self.assertEqual(oracoes.preparo(f), p, f)
+
+    def test_sai_uma_vez_e_o_resto_e_a_frase_inteira(self):
+        s, r = falar(DITA); self.assertEqual([str(x) for _, x in s], ["Cadastra um cliente novo"]); self.assertIsInstance(s[0][1], oracoes.Preparo); self.assertEqual(r, DITA); self.assertIsInstance(r, oracoes.Emenda); self.assertNotIsInstance(r, oracoes.Preparo)
+        self.assertEqual(falar(DITA, pode=False), ([], DITA))
+
+    def test_abre_o_formulario_e_espera(self):
+        P, T = oracoes.Preparo("Cadastra um cliente novo"), oracoes.Emenda(DITA)
+        t, ia = self.voar([(P, False)], *[[]] * 60, [(T, True)], ia=[[cl("Clientes", 0), {"acao": "entrar", "alvo": "Novo cliente"}, {"acao": "ouvir"}], [{"acao": "digitar", "texto": "João Silva"}, {"acao": "pronto", "diz": ""}]])
+        self.assertEqual(t.feito[0], "Clientes"); self.assertEqual(len(ia.ouviu), 2, ia.ouviu); self.assertIn("AINDA ESTÁ DITANDO", ia.ouviu[0]); self.assertNotIn("AINDA ESTÁ DITANDO", ia.ouviu[1]); self.assertIn(DITA, ia.ouviu[1]); self.assertEqual(ia.ouviu[1].count("Cadastra um cliente novo"), 1, "o começo não vai duas vezes"); self.assertIn("cliquei em «Clientes»", ia.ouviu[1])
+
+    def test_nada_que_nao_se_desfaz_antes_da_hora(self):
+        P, T = oracoes.Preparo("Cadastra um cliente novo"), oracoes.Emenda(DITA)
+        for a in ({"acao": "digitar", "texto": "João"}, {"acao": "tecla", "tecla": "Enter"}, cl("Salvar", 1), cl("Cadastrar", 2), cl("Excluir rascunho", 3), {"acao": "entrar", "alvo": "Salvar"}, {"acao": "perguntar", "diz": "Qual o nome?"}, {"acao": "abrir", "o_que": "https://x.com"}, {"acao": "clicar", "x": 5, "y": 5}, {"acao": "pronto", "diz": "Feito."}, {"acao": "ignorar"}):
+            t, ia = self.voar([(P, False)], *[[]] * 5, [(T, True)], ia=[[a], [{"acao": "pronto", "diz": ""}]]); self.assertEqual(t.feito, [], a); self.assertIn("DITANDO", ia.ouviu[0]); self.assertIn(DITA, ia.ouviu[1]); self.assertFalse([q for q, _ in self.dito if "pergunta" in q], a)
+            self.assertEqual(self.v.preparando, "")
+
+    def test_acabou_de_ditar_enquanto_a_ia_pensava(self):
+        P, T = oracoes.Preparo("Cadastra um cliente novo"), oracoes.Emenda(DITA); t0 = time.perf_counter()
+        t, ia = self.voar([(P, False)], *[[]] * 10, [(T, True)], ia=[[cl("Clientes", 0), {"acao": "pronto", "diz": ""}]], lento=3); self.assertLess(time.perf_counter() - t0, 2, "não espera a resposta que já não serve"); self.assertIn(DITA, ia.ouviu[0]); self.assertFalse([x for x in ia.ouviu if "DITANDO" in x])
+
+    def test_desistiu_no_meio_a_proxima_fala_e_outro_pedido(self):
+        P = oracoes.Preparo("Cadastra um cliente novo")
+        t, ia = self.voar([(P, False)], *[[]] * 5, [("abre os pedidos", True)], ia=[[{"acao": "ouvir"}]]); self.assertEqual((t.feito, len(ia.ouviu)), (["Pedidos"], 1)); self.assertEqual(self.v.pedido, "")
+
+    def test_a_aposta_leva_a_frase_inteira_uma_vez(self):
+        t = Site(CAD); apostas = []; ia = Ia([{"acao": "ouvir"}]); ia.apostar = lambda foto, texto: apostas.append(texto); f = [[(oracoes.Preparo("Cadastra um cliente novo"), False)]] + [[]] * 10
+        v = Voo(t, ia, lambda: f.pop(0) if f else [], lambda *a: None, respiro=lambda: (1.0, DITA) if len(f) < 5 else None, falando=lambda: bool(f)); v.voar(lambda: not f); self.assertEqual(len(apostas), 1); self.assertEqual(apostas[0].count("Cadastra um cliente novo"), 1); self.assertNotIn("DITANDO", apostas[0]); self.assertTrue(v.preparando)
+
+
+class RevisaoTres(unittest.TestCase):
+    """O que a terceira revisão de 20/12/2026 achou no ditado: cada uma falhava."""
+    voar = Ditando.voar
+
+    def pode(self, a, *itens):
+        v = Voo.__new__(Voo); v.tela = type("T", (), {"_botoes": {i: (n, 0, 40 * i, 80, 20, *p) for i, (n, *p) in enumerate(itens, 1)}, "rotulo": lambda s, x, y: {"texto": "Salvar"}})(); return v._prepara({"acao": "clicar", **a})
+
+    def test_o_numero_de_um_e_o_nome_do_salvar(self):
+        self.assertFalse(self.pode({"n": 1, "alvo": "Salvar"}, ("Clientes",), ("Salvar",)), "o clique vai para o item do nome: é ele que conta"); self.assertFalse(self.pode({"n": 2, "alvo": "Clientes"}, ("Clientes",), ("Salvar",))); self.assertFalse(self.pode({"x": 5, "y": 5, "alvo": "campo Nome"}), "errou a mira, e ali está o Salvar"); self.assertTrue(self.pode({"n": 1, "alvo": "Clientes"}, ("Clientes",), ("Salvar",)))
+
+    def test_o_que_grava_fecha_ou_limpa_espera_a_frase(self):
+        for n in ("Salvar", "\U0001f4be Salvar", "save Salvar", "✓ Concluir", "Sim, salvar", "Cancelar", "× Fechar", "Sair", "Limpar", "Guardar", "+ Adicionar", "Registrar-se", "Atualizar", "Emitir nota", "OK"): self.assertFalse(self.pode({"n": 1, "alvo": n}, (n,)), n)
+        for n in ("Novo cliente", "Cadastrar cliente", "Clientes", "Itens salvos", "Enviados", "Gravações", "Próximo", "Aplicativos"): self.assertTrue(self.pode({"n": 1, "alvo": n}, (n,)), n)
+        self.assertFalse(self.pode({"n": 1, "alvo": "Cadastrar cliente"}, ("Cadastrar cliente", "Button"), ("Nome", "Edit"), ("E-mail", "Edit")), "com o formulário aberto, é o botão de gravar")
+
+    def test_quem_cria_e_ele_ou_ela_esta_ensinando(self):
+        for f in ("cria uma rotina chamada reunião, abre o Meet e abre a agenda", "cria uma lista de compras, arroz e feijão", "cria um resumo disso, bem curto", "cria um post para o Instagram, com a foto da obra"): self.assertEqual(oracoes.preparo(f), "", f)
+
+    def test_a_frase_que_nunca_chega_nao_prende_o_resto(self):
+        era = getattr(Voo, "NAO_VEIO", 0); Voo.NAO_VEIO = .05
+        try: t, ia = self.voar([(oracoes.Preparo("Cadastra um cliente novo"), False)], *[[]] * 40, ia=[[{"acao": "ouvir"}]])
+        finally: Voo.NAO_VEIO = era
+        self.assertEqual((self.v.pedido, self.v.preparando, self.v.ja), ("", "", ""), "com um pedido preso, o de outro programa nunca era atendido"); self.assertIn("outra pessoa", ia.ouviu[0])
+
+    def test_o_ouvido_de_verdade_da_o_dobro_so_a_quem_dita(self):
+        """Com o som correndo: quem muda o limite é o `Ouvido`, e não a prova."""
+        import numpy as np
+        from rasante import ouvidos as o
+        antes = o.Fala.carregar, o.Fala.escrever; o.Fala.carregar = lambda: None
+        def ouvir(texto):
+            g = np.random.default_rng(3); som = np.concatenate([g.normal(0, .0004, 8000), g.normal(0, .12, 16000 * 16), g.normal(0, .0004, 16000)]).astype(np.float32); fila = [som[i:i + 320] for i in range(0, len(som), 320)]
+            class F:
+                def iniciar(s): s.t = time.perf_counter()
+                def encerrar(s): pass
+                def ler(s): s.t += .02; time.sleep(max(0, s.t - time.perf_counter())); return fila.pop(0) if fila else np.zeros(320, np.float32)
+            o.Fala.escrever = lambda pcm: texto; x = o.Ouvido(F()); x.iniciar(); saiu = []
+            return x, fila, saiu
+        try:
+            l = [ouvir(f) for f in ("manda uma mensagem para a Ana dizendo que eu vou", "abre o Gmail e aí o cara chegou lá em casa")]; o.Fala.escrever = lambda pcm: "manda uma mensagem para a Ana dizendo que eu vou"; a, b = l
+            b[0].certo = lambda t: "abre o Gmail e aí o cara chegou lá em casa"
+            while a[1] or b[1]: time.sleep(.01); [s.extend(x.falas()) for x, _, s in l]
+            time.sleep(.6); [s.extend(x.falas()) for x, _, s in l]; [x.fechar() for x, *_ in l]
+        finally: o.Fala.carregar, o.Fala.escrever = antes
+        self.assertEqual((len(a[2]), len(b[2])), (1, 2), "a ordem curta, com a televisão ligada, sai aos 14 s, como sempre")
+
+
+class FraseComprida(unittest.TestCase):
+    def ouvir(self, texto, segundos):
+        """Uma frase só, de `segundos`, sem pausa. Quantas frases saem?"""
+        import numpy as np
+        from rasante import ouvidos
+        g = np.random.default_rng(3); som = np.concatenate([g.normal(0, .0004, 8000), g.normal(0, .12, 16000 * segundos), g.normal(0, .0004, 16000)]).astype(np.float32); c = ouvidos.Corte(); saiu, visto = [], 0
+        for i in range(0, len(som), 320):
+            r = c.alimentar(som[i:i + 320])
+            if c.n and len(c.buf) > 8 * 16000 and len(c.buf) // 16000 > visto and oracoes.e_ordem(texto): visto = len(c.buf) // 16000; c.maximo = 2 * ouvidos.MAXIMO_S
+            if r is not None and not isinstance(r, str): saiu.append(len(r) / 16000)
+        return saiu
+
+    def test_a_ordem_comprida_nao_e_cortada_no_meio(self):
+        self.assertEqual(len(self.ouvir("manda uma mensagem para a Ana dizendo", 20)), 1); self.assertEqual(len(self.ouvir("e aí o cara chegou lá", 20)), 2, "conversa dos outros continua sendo cortada"); self.assertLessEqual(max(self.ouvir("cadastra um cliente", 40)), 28.1)
+
+    def test_e_ordem(self):
+        for t, r in (("Rasante, manda para a Ana", True), ("cadastra um cliente", True), ("abre o WhatsApp, procura a Ana e manda uma mensagem dizendo", True), ("por favor abre o Gmail", False), ("abre o Gmail e aí o cara chegou lá em casa", False), ("o João chegou em casa", False), ("", False), ("bom dia", False)): self.assertEqual(oracoes.e_ordem(t), r, t)
 
 
 if __name__ == "__main__":

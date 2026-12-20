@@ -247,6 +247,50 @@ class Numeros(Base):
         L = [("Enviar", 100, 100, 40, 20, "Button", "e")]; t, u = self.tela("Enviar", L); q, *_ = self.voar(t, Ia({"acao": "clicar", "n": 1}), [["escreve oi pro Marcelo"]]); self.assertEqual(self.cliques(u), []); self.assertIn("pergunta", q)
         t, u = self.tela("Enviar", L); self.voar(t, Ia({"acao": "clicar", "n": 1}, self.P), [["escreve oi pro Marcelo"], ["pode"]]); self.assertEqual(self.cliques(u), [(120, 110)])
 
+    def test_o_palpite_da_rapida_so_vale_se_o_nome_bate_com_o_numero(self):
+        """20/12/2026: «cadastra um cliente» → a rápida disse «clicar #19», que era «Configurações»; noutra vez, o número do «Fechar» da janela. O botão existia, e bastava isso."""
+        t, u = self.tela(); t.sem_mouse = False; t.numerar(); foi = []; t.adiantar = lambda x, y: foi.append((x, y)); v = Voo(t, Ia(), list)
+        for a in ({"n": 2}, {"n": 2, "alvo": ""}, {"n": 2, "alvo": "Novo"}, {"n": 9, "alvo": "Rotas"}): self.assertFalse(v._confere({"acao": "clicar", **a}), a)
+        self.assertEqual(foi, [], "o cursor também não sai"); self.assertTrue(v._confere({"acao": "clicar", "n": 2, "alvo": "«Rotas»"})); self.assertEqual(foi, [(120, 110)])
+
+    def test_nome_de_um_e_numero_de_outro(self):
+        t, u = self.tela(); t.sem_mouse = False; ia = Ia({"acao": "clicar", "n": 1, "alvo": "Rotas"}, self.P); self.voar(t, ia, [["quero ver o trajeto"]]); self.assertEqual(self.cliques(u), [(120, 110)], "só há um «Rotas»: é ele, e não o #1")
+        L = [("Excluir", 0, 0, 40, 20, "Button", "e0"), ("Abrir", 100, 100, 40, 20, "Button", "e1"), ("Abrir", 100, 200, 40, 20, "Button", "e2")]
+        t, u = self.tela("Abrir", L); t.sem_mouse = False; ia = Ia({"acao": "clicar", "n": 1, "alvo": "Abrir"}, self.P); self.voar(t, ia, [["abre o segundo"]]); self.assertEqual(self.cliques(u), []); self.assertIn("o #1 da lista é «Excluir», e você disse «Abrir»", ia.ouviu[1])
+        t, u = self.tela(); t.sem_mouse = False; ia = Ia({"acao": "clicar", "n": 2, "alvo": "Rotas do mapa"}, self.P); self.voar(t, ia, [["quero ver o trajeto"]]); self.assertEqual(self.cliques(u), [(120, 110)], "o nome dito pela metade, ou com mais palavras, serve")
+
+    LINHAS = [("Clientes", 0, 0, 80, 20, "Button", "a"), ("Novo cliente", 100, 0, 90, 20, "Button", "b"), ("Abrir pedido de Caio", 0, 100, 90, 20, "Button", "c"), ("Abrir pedido de Bia", 0, 130, 90, 20, "Button", "d"), ("Excluir", 0, 160, 40, 20, "Button", "e"), ("Excluir tudo", 0, 190, 80, 20, "Button", "f"),
+              ("Ver", 200, 100, 40, 20, "Button", "g"), ("Ver", 200, 130, 40, 20, "Button", "h"), ("OK", 300, 0, 40, 20, "Button", "i"), ("2", 350, 0, 20, 20, "Button", "j"), ("Ajuda", 400, 0, 100, 40, "ListItem", "k"), ("Ajuda", 410, 5, 60, 20, "Hyperlink", "l")]
+
+    def por_nome(self, rotulo="Novo"):
+        t, u = self.tela(rotulo, self.LINHAS); t.sem_mouse = False; t.numerar(); d = {}; [d.setdefault(b[0], []).append(n) for n, b in t._botoes.items()]; return t, u, d
+
+    def test_uma_palavra_em_comum_nao_e_o_mesmo_nome(self):
+        """Revisão de 20/12/2026: havia duas `mesmo_nome`, e a que valia era a frouxa: «Novo cliente» com o número de «Clientes» passava."""
+        t, u, n = self.por_nome(); t.adiantar = lambda *p: None; v = Voo(t, Ia(), list); ve = lambda nome, de, i=0: v._confere({"acao": "clicar", "n": n[de][i], "alvo": nome})
+        for nome, de in (("Novo cliente", "Clientes"), ("Abrir pedido de Bia", "Abrir pedido de Caio"), ("Excluir", "Excluir tudo"), ("Ver", "Ver"), ("Abrir pedido", "Abrir pedido de Bia")): self.assertFalse(ve(nome, de), (nome, de))
+        for nome, de in (("Novo cliente", "Novo cliente"), ("Abrir pedido de Bia", "Abrir pedido de Bia"), ("Excluir", "Excluir"), ("Excluir tudo", "Excluir tudo"), ("OK", "OK"), ("2", "2"), ("pedido de Bia", "Abrir pedido de Bia"), ("Ajuda", "Ajuda")): self.assertTrue(ve(nome, de), (nome, de))
+        self.assertTrue(ve("Ajuda", "Ajuda", 1), "o link dentro do item da lista é o mesmo alvo")
+
+    def test_o_palpite_nao_fecha_a_janela_sozinho(self):
+        t, u = self.tela("Fechar", [("Fechar", 100, 100, 40, 20, "Button", "x"), ("Clientes", 0, 0, 40, 20, "Button", "y")]); t.numerar(); t.adiantar = lambda *p: None; v = Voo(t, Ia(), list); a = {"acao": "clicar", "n": next(n for n, b in t._botoes.items() if b[0] == "Fechar"), "alvo": "Fechar"}
+        v.pedido = "cadastra um cliente novo"; self.assertFalse(v._confere(dict(a)), "o nome bate, e ela não falou em fechar: quem decide é a cuidadosa"); self.assertFalse(v._confere({"acao": "clicar", "x": 120, "y": 110, "alvo": "Fechar"})); v.pedido = "fecha essa janela"; self.assertTrue(v._confere(dict(a)))
+
+    def test_o_numero_de_outra_linha_nao_se_aperta(self):
+        def clica(nome, de, *mais, rotulo, fala="abre ali"):
+            t, u, n = self.por_nome(rotulo); ia = Ia({"acao": "clicar", "n": n[de][0], "alvo": nome}, *mais, self.P); self.voar(t, ia, [[fala]]); return self.cliques(u), ia, n
+        self.assertEqual(clica("Abrir pedido de Bia", "Abrir pedido de Caio", rotulo="Abrir pedido de Bia")[0], [(45, 140)], "é a linha da Bia, e não a do número"); self.assertEqual(clica("Novo cliente", "Clientes", rotulo="Novo cliente")[0], [(145, 10)])
+        c, ia, n = clica("Abrir pedido de Ana", "Abrir pedido de Caio", rotulo="Abrir pedido de Caio"); self.assertEqual(c, []); self.assertIn("é «Abrir pedido de Caio», e você disse «Abrir pedido de Ana»", ia.ouviu[1])
+        c, ia, _ = clica("Abrir pedido de Ana", "Abrir pedido de Caio", {"acao": "clicar", "n": n["Excluir tudo"][0], "alvo": "Abrir pedido de Ana"}, rotulo="Excluir tudo"); self.assertEqual(c, [], "a segunda dúvida é outra: também se conta"); self.assertIn("«Excluir tudo»", ia.ouviu[2])
+        c, ia, n = clica("casa do cliente", "Clientes", {"acao": "clicar", "n": n["Clientes"][0], "alvo": "casa do cliente"}, rotulo="Clientes"); self.assertEqual(c, [(40, 10)], "repetiu os mesmos dois, sabendo: é assim que ela chama")
+
+    def test_o_professor_mostra_o_botao_do_nome(self):
+        t, u, n = self.por_nome(); v = Voo(t, Ia(), list); v.professor, mostrou = True, []; v.avisar = lambda q, d: mostrou.append(d); v._agir({"acao": "clicar", "n": n["Abrir pedido de Caio"][0], "alvo": "Abrir pedido de Bia"}); self.assertIn("Bia", str(mostrou)); self.assertNotIn("Caio", str(mostrou))
+
+    def test_a_linha_copiada_da_lista(self):
+        from rasante.cerebro import ler_linha
+        for l in ("clicar botão «Novo cliente» #16", "clicar #16 botão «Novo cliente» 1180 40 80 30", "clicar Novo cliente (#16)", "clicar «Novo cliente» #16."): self.assertEqual(ler_linha(l), {"acao": "clicar", "n": 16, "alvo": "Novo cliente"}, l)
+
     def test_a_lista_le_de_novo_depois_da_acao(self):
         t, u = self.tela(); lidas = []; t.rotulos.clicaveis = lambda h: lidas.append(h) or [("Salvar", 10, 10, 50, 20, "Button", "e")]
         self.assertIn("«Rotas»", t.numerar(0.0)); self.assertEqual(lidas, [], "a leitura de agora vale"); self.assertEqual(t.numerar(time.perf_counter() + 1), "#1 botão «Salvar» 10 10 50 20"); self.assertEqual(lidas, [1], "a leitura é de antes da última ação: lê de novo")
@@ -271,7 +315,7 @@ class Numeros(Base):
         for e, porque in ((item(nome="Excluir"), "outro nome"), (item(papel="Hyperlink"), "outro papel"), (item(y=340), "desceu na página"), (item(l=90), "outro tamanho"), (item(ativo=False), "desativado"), (item(fora=True), "fora da vista"), (item(morto=True), "a página trocou")): self.assertIsNone(ro.elemento(e, "Salvar", "Button", cx), porque)
 
     def test_o_cursor_ja_voa_para_o_numero(self):
-        t, u = self.tela(); t.sem_mouse = False; t.numerar(); foi = []; t.adiantar = lambda x, y: foi.append((x, y)); v = Voo(t, Ia(), list); v._adiantar("#", 2); v._adiantar("#", 99); self.assertEqual(foi, [(120, 110)]); self.assertTrue(v._confere({"acao": "clicar", "n": 3})); self.assertEqual(foi[-1], (400, 315))
+        t, u = self.tela(); t.sem_mouse = False; t.numerar(); foi = []; t.adiantar = lambda x, y: foi.append((x, y)); v = Voo(t, Ia(), list); v._adiantar("#", 2); v._adiantar("#", 99); self.assertEqual(foi, [(120, 110)]); self.assertTrue(v._confere({"acao": "clicar", "n": 3, "alvo": "Nome"})); self.assertEqual(foi[-1], (400, 315))
         t.sem_mouse, mostrou = True, []; t.mostrar = lambda tipo, **k: mostrou.append((tipo, k.get("x"), k.get("y"))); foi.clear(); v._adiantar("#", 2); self.assertEqual((foi, mostrou), ([], [("pousar", 120, 110)]), "vai ser apertado sem o mouse: só a ave sai voando")
 
 

@@ -230,6 +230,11 @@ class Texto:
 COMUNS = set("a o as os de da do das dos em no na e para com um uma linha botao campo icone menu lateral aba link item lista".split())
 
 
+def mesmo_item(dito, item):
+    """O nome que a IA escreveu pode ser o do item com aquele número? Todas as palavras de um estão no outro: ela encurta os nomes compridos, e a lista também. «Abrir pedido de Bia» não é «Abrir pedido de Caio» (o `mesmo_nome`, logo abaixo, diria que é: basta uma palavra)."""
+    a, b = (set(re.findall(r"[a-z0-9]+", liso(x))) for x in (dito, item)); return a <= b or b <= a if a and b else bool(str(dito).strip()) and liso(dito).strip() == liso(item).strip()
+
+
 def outro_alvo(alvo, rotulo):
     """O que está no ponto não é o que a IA quis clicar (a tela andou entre a foto e o clique): nenhuma palavra em comum entre dois nomes curtos."""
     pal = lambda t: {p[:5] for p in re.findall(r"[a-z0-9]{3,}", liso(t)) if p not in COMUNS}

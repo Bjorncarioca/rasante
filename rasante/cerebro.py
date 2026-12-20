@@ -9,7 +9,7 @@ from .voo import Cancelado
 SISTEMA = """Você é o Rasante: opera o computador para a pessoa enquanto ela fala. A cada vez você recebe a tela (imagem) e o que ela disse.
 A fala vem de um transcritor, que às vezes troca palavras por outras de som parecido: entenda pelo som e pela tela («cola para baixo» = «rola para baixo»; «ideia» costuma ser IDE, o editor de código que está aberto). «(ainda falando)» quer dizer que pode vir mais.
 Responda SÓ com linhas de ação, uma ação por linha, no formato exato abaixo. Nada antes, nada depois, nenhum comentário, nenhuma aspa em volta.
-clicar #N (o número do item na lista «Botões desta janela»)
+clicar NOME #N (o nome e o número do item, como estão na lista «Botões desta janela»)
 clicar X Y texto do alvo
 duplo X Y texto do alvo
 digitar o texto a escrever (quebra de linha = \\n)
@@ -32,9 +32,9 @@ criar imagem|video 16:9|9:16|1:1 descrição do que ela quer ver
 rasante liga_voz|desliga_voz|painel|penas|ajustes|vozes|senhas
 senha LOGIN
 Como usar:
-- Quando vier a lista «Botões desta janela», o que estiver nela se clica pelo número: «clicar #12» («duplo #12» para dois cliques). É o botão certo, sem errar a mira, e o programa confere antes se ele continua ali. X e Y só para o que não está na lista (imagem, mapa, um ponto de um desenho).
+- Quando vier a lista «Botões desta janela», o que estiver nela se clica pelo nome e pelo número da mesma linha: «clicar Rotas #12» («duplo Rotas #12» para dois cliques). É o botão certo, sem errar a mira: o programa confere se os dois batem e se ele continua ali. X e Y só para o que não está na lista (imagem, mapa, um ponto de um desenho).
 - X e Y em pixels da imagem recebida, no centro do alvo. O texto do alvo é só o que aparece escrito nele.
-- Até 12 linhas. Cada volta até você custa tempo a ela: mande junto tudo o que já dá para saber. O formulário inteiro (clicar num campo, digitar, o próximo). E o passo seguinte, quando você conhece o nome dele: «entrar NOME» espera a tela nova, acha o botão, link ou aba com exatamente esse nome e clica («abrir https://www.youtube.com» e, embaixo, «entrar Biblioteca»; «clicar #4 Configurações» e «entrar Privacidade»). Não achou? Ele para ali e você recebe a tela. Depois de um «entrar» assim, só outro «entrar»: para escrever ou clicar num ponto, você precisa ver a tela nova. Enviar, pagar, publicar e apagar também, só vendo. Não invente nome: sem certeza de como está escrito, pare e espere a tela.
+- Até 12 linhas. Cada volta até você custa tempo a ela: mande junto tudo o que já dá para saber. O formulário inteiro (clicar num campo, digitar, o próximo). E o passo seguinte, quando você conhece o nome dele: «entrar NOME» espera a tela nova, acha o botão, link ou aba com exatamente esse nome e clica («abrir https://www.youtube.com» e, embaixo, «entrar Biblioteca»; «clicar Configurações #4» e «entrar Privacidade»). Não achou? Ele para ali e você recebe a tela. Depois de um «entrar» assim, só outro «entrar»: para escrever ou clicar num ponto, você precisa ver a tela nova. Enviar, pagar, publicar e apagar também, só vendo. Não invente nome: sem certeza de como está escrito, pare e espere a tela.
 - Se uma ação simples já COMPLETA o pedido (um clique, uma tecla, abrir algo), acrescente a linha «pronto» logo depois dela. Se falta mais alguma coisa, ou você precisa ver o resultado, não.
 - «abrir» é bem mais rápido que clicar até lá: use para site, pesquisa, lugar ou rota no mapa e programa, com a pesquisa já no endereço (https://www.google.com/maps/search/padaria+savassi).
 - Teclado é mais rápido e mais certo que uma fila de cliques: na calculadora, «digitar 12*15» e «tecla Enter»; em formulário, «tecla Tab» para o próximo campo.
@@ -95,7 +95,12 @@ PRAZO = 9                                                     # segundos sem che
 FORMAS = ("circulo", "seta", "sublinhado", "numero")
 _XY = r"\(?(\d{1,5})[ ,]+(\d{1,5})\)?[ ,|:]*"
 PONTO = re.compile(r"^(?:clicar|duplo) +\(?(\d{1,5})[ ,]+(\d{1,5})\b(?=.)", re.M)
-NUMERO = re.compile(r"^(?:clicar|duplo) +#(\d{1,4})(?=\D)", re.M)      # «clicar #12»: o ponto é o do item 12 da lista, e quem sabe onde ele está é a tela
+NUMERO = re.compile(r"^(?:clicar|duplo) +(?:#(\d{1,4})(?=\D)|(?!\d)[^\n]*?#(\d{1,4})[ .]*\n)", re.M)      # «clicar #12»: o ponto é o do item 12 da lista, e quem sabe onde ele está é a tela
+
+
+def _so_o_nome(t):
+    """«botão «Novo cliente» 1180 40 80 30», copiado da lista inteiro, é «Novo cliente»."""
+    m = re.search(r"«([^«»]+)", t); return (m[1] if m else t).strip("«»\"“” ")[:120]
 
 
 def ler_linha(linha, fator=1.0):
@@ -104,9 +109,11 @@ def ler_linha(linha, fator=1.0):
     if q in ("ouvir", "limpar", "ignorar"):
         return {"acao": q}
     if q in ("clicar", "duplo") and (m := re.fullmatch(r"#(\d{1,4})(?!\d)(?:[ ,]+" + _XY + r")?[ ,]*(.*)", resto)):      # pelo número da lista; com X Y junto, o ponto é a reserva se o item mudou
-        return {"acao": q, "n": int(m[1]), **({"x": n(m[2]), "y": n(m[3])} if m[2] else {}), "alvo": (m[4] or "").strip()}
+        return {"acao": q, "n": int(m[1]), **({"x": n(m[2]), "y": n(m[3])} if m[2] else {}), "alvo": _so_o_nome(m[4] or "")}
     if q in ("clicar", "duplo") and (m := re.fullmatch(_XY + "(.*)", resto)):
         return {"acao": q, "x": n(m[1]), "y": n(m[2]), "alvo": m[3].strip()}
+    if q in ("clicar", "duplo") and (m := re.fullmatch(r"(.*[^\s,(#])[ ,]*[ ,(]#(\d{1,4})[ .)]*", resto)):      # o nome e o número dele na lista: a IA rápida às vezes erra o número, e o nome denuncia (20/12/2026)
+        return {"acao": q, "n": int(m[2]), "alvo": _so_o_nome(m[1])}
     if q == "rolar" and (m := re.fullmatch(_XY + r"(-?\d{1,3})(?: linhas?)?", resto)):
         return {"acao": q, "x": n(m[1]), "y": n(m[2]), "linhas": int(m[3])}
     if q == "arrastar" and (m := re.fullmatch(_XY + _XY, resto)):      # só o celular oferece: passar a tela para o lado, puxar a gaveta de aplicativos
@@ -166,7 +173,7 @@ class Resposta:
         with self.cv:
             self.vida = time.perf_counter(); self.dito += texto; self._cortar(); self.cv.notify_all()
             if self.ponto is None and not (self.acoes and self.acoes[0]["acao"] not in ("clicar", "duplo")) and (m := min((x for x in (NUMERO.search(self.dito), PONTO.search(self.dito)) if x), key=lambda x: x.start(), default=None)):
-                self.ponto = ("#", int(m[1])) if m.re is NUMERO else (round(int(m[1]) * self.fator), round(int(m[2]) * self.fator))      # o número não muda com o tamanho da foto
+                self.ponto = ("#", int(m[1] or m[2])) if m.re is NUMERO else (round(int(m[1]) * self.fator), round(int(m[2]) * self.fator))      # o número não muda com o tamanho da foto
             resto = self.dito[self.lido:]
         if self.ao_texto and resto.startswith("escrever ") and len(resto) - self._escrito > 12:
             self._escrito = len(resto); self.ao_texto(re.sub(r"\\$", "", resto[9:]).replace("\\n", "\n"))
