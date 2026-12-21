@@ -150,3 +150,10 @@ main>section:not(#inicio) .topo:first-child{padding-top:66px}.voo-fala{right:300
 .penas-criar button:disabled{opacity:.42;cursor:not-allowed;filter:saturate(.4)}
 button.pacote{text-align:left;color:var(--texto);cursor:pointer;font:inherit;transition:transform .15s,border-color .15s}button.pacote:hover{transform:translateY(-2px);border-color:var(--ambar)}button.pacote:disabled{opacity:.6;cursor:progress}
 .pacote i{font-style:normal;margin-top:12px;align-self:flex-start;padding:7px 16px;border-radius:20px;background:var(--coral);color:#250f2e;font-weight:600;font-size:14px}.pacote:not(.destaque) i{background:none;border:1px solid var(--linha2);color:var(--texto)}
+
+/* o cartão da atualização, no pé do menu (21/12/2026) */
+.atualizacao{margin:12px 2px 0;display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:11px 10px 10px 14px;border-radius:12px;background:#1f2f6b;border:1px solid #4d6fd8;font-size:13.5px;line-height:1.3}
+.atualizacao span{flex:1 1 100%;min-width:0}.atualizacao button{margin-left:auto}.atualizacao.baixando{background:#1d1034;border-color:var(--linha)}.atualizacao.instalador{background:#2a1a12;border-color:#6b4a1f;color:var(--ambar)}
+.atualizacao button{display:inline-flex;align-items:center;gap:6px;flex:none;border:0;border-radius:9px;background:#f7f1ff;color:#1a0d30;font:600 13.5px var(--titulo);padding:7px 11px;cursor:pointer}
+.atualizacao button:hover{background:#fff}.atualizacao button:disabled{opacity:.6;cursor:default}.atualizacao svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.versao{margin:6px 12px 0;padding:2px 0;background:none;border:0;color:#8f7db0;font-size:12.5px;text-align:left;cursor:pointer}.versao:hover{color:var(--texto)}

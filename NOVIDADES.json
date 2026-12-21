@@ -1,0 +1,26 @@
+[
+ {
+  "versao": "1.3.0",
+  "data": "2026-12-21",
+  "itens": [
+   {"tipo": "novo", "texto": "Atualização sozinha", "detalhe": "Quando sair versão nova, ela chega sozinha e aparece «Reiniciar» no painel e no menu do Rasante. Depois de reiniciar, esta lista mostra o que mudou."},
+   {"tipo": "novo", "texto": "Mandar o Rasante para alguém", "detalhe": "No menu do Rasante: copia o jeito de instalar no Mac e no Windows, pronto para colar na conversa."},
+   {"tipo": "melhorou", "texto": "Age enquanto você fala", "detalhe": "Abre, entra e clica antes de a frase acabar, e voa até o botão enquanto você ainda está falando."},
+   {"tipo": "melhorou", "texto": "Espera você terminar de ditar", "detalhe": "Lembrete, lista ou recado com pausas para pensar viram um pedido só. Ordem curta continua na hora. «Pronto» ou «pode mandar» encerram o ditado."},
+   {"tipo": "melhorou", "texto": "Tarefas de vários passos mais rápidas e sem parar na metade"},
+   {"tipo": "melhorou", "texto": "Aba Senhas com várias contas por site"},
+   {"tipo": "corrigido", "texto": "Clica no botão certo", "detalhe": "Confere o nome e o número do botão antes de clicar."},
+   {"tipo": "corrigido", "texto": "No Bloco de Notas do Windows 11 o texto saía embaralhado"},
+   {"tipo": "corrigido", "texto": "Uma palavra dentro do recado («te mando amanhã») não faz mais ele apertar Enviar"}
+  ]
+ },
+ {
+  "versao": "1.2.0",
+  "data": "2026-12-19",
+  "itens": [
+   {"tipo": "novo", "texto": "Entrar na conta falando", "detalhe": "E também passar pelo «Não sou um robô»."},
+   {"tipo": "corrigido", "texto": "Botões e a caixa de digitar no Windows"},
+   {"tipo": "corrigido", "texto": "Fechar o Rasante com o motor ainda falando não deixa mais uma caixa de erro aberta"}
+  ]
+ }
+]

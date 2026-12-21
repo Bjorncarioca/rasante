@@ -15,7 +15,7 @@ FIM = ("feito", "não fez")
 FECHADO = "O Rasante está fechado neste computador: abra o Rasante (o atalho, o ícone ou «Rasante, ativar») e peça de novo."
 FERRAMENTAS = [
     {"name": "pedir", "description": "Pede ao Rasante (o agente de voz e tela aberto neste computador) que faça algo na tela: abrir um site ou programa, clicar, digitar, procurar, ler ou resumir a página. "
-     "Entra como um pedido da pessoa, com as mesmas regras: enviar, pagar, publicar ou apagar só acontecem com o sim da PESSOA, falado ou no botão; você não confirma por ela. "
+     "Entra como um pedido da pessoa, com as mesmas regras: enviar, pagar, publicar ou apagar esperam o sim da PESSOA, falado ou no botão, a não ser que ela tenha ligado a confiança em outros programas; você não confirma por ela. "
      "Devolve o que ele fez e respondeu. Se ainda estiver fazendo, ou esperando a pessoa, devolve o número do pedido para acompanhar com «estado».",
      "inputSchema": {"type": "object", "properties": {"texto": {"type": "string", "description": "O pedido, em palavras, como a pessoa diria (ex.: «abre o Gmail e me diz quantos e-mails não lidos tem»)."},
                                                       "esperar_s": {"type": "integer", "minimum": 0, "maximum": 600, "description": "Quantos segundos esperar pelo fim antes de devolver (padrão 50)."}}, "required": ["texto"]}},
@@ -109,7 +109,7 @@ class Servidor:
             c = p.get("clientInfo") if isinstance(p.get("clientInfo"), dict) else {}; nome = str(c.get("name") or "")
             self.de = CLIENTES.get(nome.lower(), str(c.get("title") or nome or "outro programa"))[:30]; self.versao = p.get("protocolVersion") if p.get("protocolVersion") in VERSOES else VERSOES[0]
             self.mandar({"jsonrpc": "2.0", "id": i, "result": {"protocolVersion": self.versao, "capabilities": {"tools": {"listChanged": False}}, "serverInfo": {"name": "rasante", "title": "Rasante", "version": "1.0.0"},
-                                                                 "instructions": "O Rasante é o agente de voz e tela da pessoa, aberto neste computador. Peça com «pedir» o que precisa ser feito na tela dela. Enviar, pagar, publicar e apagar esperam o sim da pessoa: você não confirma por ela."}})
+                                                                 "instructions": "O Rasante é o agente de voz e tela da pessoa, aberto neste computador. Peça com «pedir» o que precisa ser feito na tela dela. Enviar, pagar, publicar e apagar esperam o sim da pessoa, a não ser que ela tenha ligado a confiança em outros programas: você não confirma por ela."}})
         elif metodo == "ping":
             self.mandar({"jsonrpc": "2.0", "id": i, "result": {}})
         elif metodo == "tools/list":

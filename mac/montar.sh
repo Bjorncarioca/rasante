@@ -8,7 +8,7 @@ mkdir -p "$SAIDA"; T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT; A="$T/Rasante.app"
 
 echo "== casca"; (cd "$RAIZ/interface/camada" && npm ci --silent && { [ -d node_modules/electron/dist/Electron.app ] || node node_modules/electron/install.js; })
 cp -R "$RAIZ/interface/camada/node_modules/electron/dist/Electron.app" "$A"; mv "$A/Contents/MacOS/Electron" "$A/Contents/MacOS/Rasante"; rm -f "$R/default_app.asar"
-mkdir "$R/app"; (cd "$RAIZ" && git archive HEAD rasante interface marca LEIA-ME.md) | tar -x -C "$R/app"; rm -rf "$R/app/interface/prototipo" "$R/app/rasante/celular.py"
+mkdir "$R/app"; (cd "$RAIZ" && git archive HEAD rasante interface marca LEIA-ME.md VERSAO NOVIDADES.json mac/VERSAO mac/requisitos-mac.txt) | tar -x -C "$R/app"; rm -rf "$R/app/interface/prototipo" "$R/app/rasante/celular.py"
 echo '{"name":"rasante","productName":"Rasante","version":"'"$VERSAO"'","main":"interface/camada/principal.js"}' > "$R/app/package.json"
 cp -R "$MODELOS" "$R/app/modelos"
 

@@ -27,8 +27,9 @@ DESISTE = re.compile(r"\b(?:nao (?:achei|encontrei|localizei|vi|vejo|ha|tem|exis
 
 class DeOutroPrograma(str):
     """Pedido que outro programa deste computador mandou (Claude Code, Codex, Cursor, pela `portaria`). É pedido, nunca resposta: não vale como «pode», não libera nada,
-    e enviar, pagar, publicar ou apagar continuam esperando o sim da PESSOA, falado ou no botão. `de`: quem mandou, para a etiqueta."""
-    de = "outro programa"
+    e enviar, pagar, publicar ou apagar continuam esperando o sim da PESSOA, falado ou no botão. `de`: quem mandou, para a etiqueta.
+    `confia`: ela ligou «confiar_em_programas» (21/12/2026; de fábrica, desligado): o pedido vale como dela, com a autonomia dela. Continua sem responder a pergunta que está na tela."""
+    de, confia = "outro programa", False
 
 
 def dela(t):
@@ -117,7 +118,7 @@ class Voo:
     def _de_quem(self, novas):
         """Outro programa mandou alguma destas? Então o pedido inteiro passa a ser dele, até acabar: o que ela disse antes não autoriza o que ele pede."""
         if fora := [t for t, _ in novas if not dela(t)]:
-            self.de_outro, self.de_quem = True, fora[-1].de
+            self.de_outro, self.de_quem = not fora[-1].confia, fora[-1].de
 
     def _parada(self):
         """Ela mandou parar em alguma das frases que acabaram de chegar? Larga o pedido; o que ela disse DEPOIS da ordem é um pedido novo."""

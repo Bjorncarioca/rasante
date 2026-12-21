@@ -1159,7 +1159,7 @@ class Motor:
             return []
         with self._fila_mcp:
             p = self.mandado = self.mandados.pop(0)
-        p.vai("fazendo"); t = voo_.DeOutroPrograma(p.texto); t.de = p.de; self.ultima = time.time(); self.feitos, self.dito_no_cartao = [], ""
+        p.vai("fazendo"); t = voo_.DeOutroPrograma(p.texto); t.de, t.confia = p.de, self.cfg.get("confiar_em_programas") is True; self.ultima = time.time(); self.feitos, self.dito_no_cartao = [], ""
         self.canal.enviar("recado", texto=f"Pedido de fora ({p.de}): {travas.nome(p.texto, 60)}", fica=True); self.diario.disse(f"[{p.de}] {p.texto}")      # na etiqueta, enquanto durar: ela vê que o pedido não é dela
         return [(t, True)]
 

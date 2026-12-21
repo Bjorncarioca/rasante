@@ -1,11 +1,20 @@
 // Rasante: a casca. Abre a camada transparente por cima da tela, liga o motor (Python) e leva as mensagens de um para o outro. Nada sai desta máquina por aqui.
-const { app, BrowserWindow, Tray, Menu, globalShortcut, screen, ipcMain, nativeImage, clipboard, powerMonitor, safeStorage, shell, systemPreferences } = require('electron');
+const { app, BrowserWindow, Tray, Menu, Notification, globalShortcut, screen, ipcMain, nativeImage, clipboard, powerMonitor, safeStorage, shell, systemPreferences } = require('electron');
 const { spawn } = require('child_process');
 const crypto = require('crypto'), fs = require('fs'), net = require('net'), path = require('path'), agenda = require('./agenda.js'), mac = require('./mac.js'), { MAC } = mac;
 
-const RAIZ = path.resolve(__dirname, '..', '..'), PROVA = process.env.RASANTE_PROVA || '';      // prova: 'camada' (sem motor), 'visivel' (sem motor e a foto enxerga a camada)
+const atualizar = require('./atualizar.js'), INSTALADO = process.env.RASANTE_INSTALADO || path.resolve(__dirname, '..', '..');
+if (!process.env.RASANTE_INSTALADO && !process.env.RASANTE_PROVA) {      // há código mais novo, já conferido, na pasta de dados? É ele que abre. O aplicativo instalado não muda
+  const dados = app.getPath('userData'), nova = atualizar.escolher(INSTALADO, dados);
+  if (nova) {
+    process.env.RASANTE_INSTALADO = INSTALADO;
+    try { require(path.join(nova, 'interface', 'camada', 'principal.js')); return; }
+    catch (e) { atualizar.marcarRuim(dados, atualizar.versaoDe(nova), (e && e.stack) || e); app.relaunch(); app.exit(0); return; }      // falhou ao abrir: fica marcada, e o Rasante volta ao instalado
+  }
+}
+const RAIZ = INSTALADO, CODIGO = path.resolve(__dirname, '..', '..'), VERSAO = atualizar.versaoDe(CODIGO), PROVA = process.env.RASANTE_PROVA || '';      // RAIZ: o que veio instalado (Python, vozes, ícones); CODIGO: o código em uso (o instalado, ou a versão nova)      // prova: 'camada' (sem motor), 'visivel' (sem motor e a foto enxerga a camada)
 const PADRAO = { atalho: 'Control+Shift+Space', atalho_ver: {}, atalho_provado: '', modelo: 'claude-sonnet-5-5', velocidade: 1, veu: 1, legenda: true, instrucoes: '', sites: '', rotinas: '', microfone: '', dormir_min: 30, pronto: true, gravar: false, chamar: false, so_eu: true, diario: false, passeio: 0, aprender: false, fora: {}, agenda: {}, provedor: 'claude', modelos: {}, esforcos: {}, rapidos: {}, provedores: {}, reservas: [], provados: {}, trocar: true, abertura: true, falar: false, acessivel: false, voz_dele: '', voz_rapidez: 1, chegada: {}, conta: '', sem_mouse: true, notas: '', privado: false, autonomia: false, falar_tudo: false, contas_ia: true };      // microfone aberto, diário e aprender com o uso, só se a pessoa ligar. `fora`: o que ele aprendeu e ela tirou; `agenda`: a rotina → quando se faz sozinha
-let cfg, win, tray, servidor, motor, linha, aberto = false, area = null, solido = false, digitando = false, wcfg, wche;
+let cfg, win, tray, servidor, motor, linha, aberto = false, area = null, solido = false, digitando = false, wcfg, wche, wnov, quedas = 0, atualizacao = { estado: 'nada' };
 
 const arquivo = () => path.join(app.getPath('userData'), 'config.json');
 const ler = () => { try { return { ...PADRAO, ...JSON.parse(fs.readFileSync(arquivo(), 'utf8')) }; } catch { return { ...PADRAO }; } };
@@ -84,10 +93,11 @@ const vivo = (w) => w && !w.isDestroyed(), aosPaineis = (m) => { for (const w of
 function ligarMotor() {
   if (motor || PROVA) return;
   const venv = MAC ? path.join(RAIZ, 'python', 'bin', 'python3') : path.join(RAIZ, '.venv', 'Scripts', 'python.exe'), py = process.env.RASANTE_PYTHON || (fs.existsSync(venv) ? venv : 'python');
-  motor = spawn(py, ['-X', 'utf8', '-m', 'rasante.motor'], { cwd: RAIZ, windowsHide: true, env: { ...process.env, ...(MAC ? { PATH: mac.caminhoDosProgramas(), PYTHONDONTWRITEBYTECODE: '1' } : {}), RASANTE_PORTA: String(servidor.address().port), RASANTE_SENHA: servidor.senha }, stdio: ['ignore', 'ignore', 'pipe'] });
+  motor = spawn(py, ['-X', 'utf8', '-m', 'rasante.motor'], { cwd: CODIGO, windowsHide: true, env: { ...process.env, ...(CODIGO !== RAIZ ? { RASANTE_MODELOS: process.env.RASANTE_MODELOS || path.join(RAIZ, 'modelos'), RASANTE_VOZ: process.env.RASANTE_VOZ || path.join(RAIZ, 'modelos', 'parakeet') } : {}), ...(MAC ? { PATH: mac.caminhoDosProgramas(), PYTHONDONTWRITEBYTECODE: '1' } : {}), RASANTE_PORTA: String(servidor.address().port), RASANTE_SENHA: servidor.senha }, stdio: ['ignore', 'ignore', 'pipe'] });
   let erro = ''; motor.stderr.on('data', (d) => { erro = (erro + d).slice(-4000); });
   motor.on('error', () => { motor = null; mostrar({ tipo: 'responder', texto: 'Não achei o motor do Rasante nesta máquina.' }); });
-  motor.on('exit', (c) => { motor = null; if (c) fs.writeFile(path.join(app.getPath('userData'), 'motor-erro.txt'), erro, () => {}); });
+  const nasceu = Date.now();
+  motor.on('exit', (c) => { motor = null; if (c) fs.writeFile(path.join(app.getPath('userData'), 'motor-erro.txt'), erro, () => {}); if (c && CODIGO !== RAIZ && Date.now() - nasceu < 30000 && ++quedas >= 2) { atualizar.marcarRuim(app.getPath('userData'), VERSAO, 'o motor caiu ao abrir: ' + erro.slice(-400)); app.relaunch(); app.quit(); } });      // a versão nova não sobe: volta à instalada
 }
 // ── o microfone sem eco: uma janela que nunca aparece abre o microfone e tira dele o que sai da caixa de som (mic.js). Só fica ligada enquanto o motor pede
 let wmic = null, micPronto = false, micQuer = null, micFim = null;
@@ -396,8 +406,54 @@ function menu() {
   if (!tray) return;
   const livre = !!cfg.atalho && globalShortcut.isRegistered(cfg.atalho), dica = livre ? `   (${cfg.atalho.replace('Control', 'Ctrl').replace('Space', 'Espaço').replaceAll('+', ' + ')})` : '';
   tray.setToolTip(cfg.chamar && escuta?.ligada ? 'Rasante: o microfone espera por «Rasante, ativar»' : 'Rasante');
-  tray.setContextMenu(Menu.buildFromTemplate([{ label: 'Abrir o Rasante' + dica, click: abrir }, { label: 'Abrir pela voz: «Rasante, ativar»' + (cfg.chamar && escuta && !escuta.ligada && escuta.porque ? `   (parado: ${escuta.porque})` : ''), type: 'checkbox', checked: cfg.chamar, click: (i) => { gravar({ ...cfg, chamar: i.checked }); escuta = null; menu(); paraMotor(); } }, { label: 'Aparecer na gravação de tela', type: 'checkbox', checked: cfg.gravar, click: (i) => gravarTela(i.checked) }, { label: 'Ajustes', click: () => configurar() }, { label: 'Diário de uso', click: () => configurar('diario') }, { label: 'Conhecer o Rasante', click: () => chegada() }, { type: 'separator' }, { label: 'Sair', click: () => app.quit() }]));
+  tray.setContextMenu(Menu.buildFromTemplate([...(atualizacao.estado === 'pronta' ? [{ label: `Reiniciar para atualizar (versão ${atualizacao.versao})`, click: reiniciar }, { type: 'separator' }] : atualizacao.estado === 'instalador' ? [{ label: `Versão ${atualizacao.versao}: rode o instalador de novo`, click: () => shell.openExternal(`https://github.com/${atualizar.REPO}#install`) }, { type: 'separator' }] : []), { label: 'Abrir o Rasante' + dica, click: abrir }, { label: 'Abrir pela voz: «Rasante, ativar»' + (cfg.chamar && escuta && !escuta.ligada && escuta.porque ? `   (parado: ${escuta.porque})` : ''), type: 'checkbox', checked: cfg.chamar, click: (i) => { gravar({ ...cfg, chamar: i.checked }); escuta = null; menu(); paraMotor(); } }, { label: 'Aparecer na gravação de tela', type: 'checkbox', checked: cfg.gravar, click: (i) => gravarTela(i.checked) }, { label: 'Ajustes', click: () => configurar() }, { label: 'Diário de uso', click: () => configurar('diario') }, { label: 'Conhecer o Rasante', click: () => chegada() }, { label: `O que há de novo (versão ${VERSAO})`, click: () => abrirNovidades(true) }, { label: 'Mandar o Rasante para alguém', click: convidar }, { type: 'separator' }, { label: 'Sair', click: () => app.quit() }]));
 }
+
+// ── a atualização: procura de três em três horas; o código novo chega conferido numa pasta própria e vale ao reiniciar (`atualizar.js`) ──
+const publica = (r) => ({ estado: r.estado, versao: r.versao || '', de: r.de || VERSAO, atual: VERSAO });
+function avisarAtualizacao(r) {
+  const antes = atualizacao.estado + atualizacao.versao; atualizacao = r; aosPaineis({ tipo: 'atualizacao', ...publica(r) }); menu();
+  if (r.estado === 'pronta' && antes !== 'pronta' + r.versao && cfg.avisada !== r.versao && Notification.isSupported()) {      // uma vez por versão, fora do painel também: quem não abre o painel fica sabendo
+    const n = new Notification({ title: `Rasante ${r.versao} pronto`, body: 'Reinicie para usar a versão nova: no painel ou no menu do Rasante, em «Reiniciar».' }); n.on('click', reiniciar); n.show(); gravar({ ...cfg, avisada: r.versao });
+  }
+}
+let procurando = false;
+async function procurarAtualizacao() {
+  if (PROVA || process.env.RASANTE_SEM_ATUALIZAR || procurando) return;
+  procurando = true;
+  try {
+    const r = await atualizar.procurar({ codigo: CODIGO, instalado: RAIZ, dados: app.getPath('userData'), mac: MAC, aviso: (a) => { atualizacao = a; aosPaineis({ tipo: 'atualizacao', ...publica(a) }); } });
+    if (r.estado === 'erro') { if (atualizacao.estado === 'baixando') avisarAtualizacao({ estado: 'nada' }); return; }      // sem internet, GitHub fora: tenta na próxima volta
+    avisarAtualizacao(r);
+    if (r.estado === 'pronta') atualizar.limpar(app.getPath('userData'), [CODIGO !== RAIZ && CODIGO, r.pasta]);
+  } finally { procurando = false; }
+}
+function reiniciar() { app.relaunch(); app.quit(); }      // a saída de sempre: o motor recebe «sair» e fecha direito
+function abrirNovidades(todas, desde = '') {
+  if (vivo(wnov)) { wnov.show(); wnov.focus(); return; }
+  wnov = new BrowserWindow({ width: 460, height: 660, resizable: false, minimizable: false, maximizable: false, fullscreenable: false, title: 'O que há de novo no Rasante', autoHideMenuBar: true, backgroundColor: '#150a28', icon: path.join(RAIZ, 'marca/oficial/rasante.ico'), webPreferences: { preload: path.join(__dirname, 'ponte.js'), contextIsolation: true, sandbox: true } });
+  wnov.loadFile(path.join(__dirname, 'novidades.html'), { query: { desde: todas ? '' : desde } });
+  wnov.on('closed', () => { wnov = null; if (cfg.versao_vista !== VERSAO) gravar({ ...cfg, versao_vista: VERSAO }); });
+}
+function novidadesAoAbrir() {
+  /** Abriu numa versão nova: mostra o que mudou desde a última vista. Instalação nova não tem o que contar; quem já usava e reinstalou vê só a versão de agora. */
+  if (PROVA || cfg.versao_vista === VERSAO) return;
+  const d = atualizar.aoAbrir(cfg, VERSAO, atualizar.novidades(CODIGO, ''));
+  if (d.abrir) abrirNovidades(false, d.desde); else gravar({ ...cfg, versao_vista: VERSAO });
+}
+function convidar() {
+  /** O jeito de instalar, nos dois sistemas, pronto para colar no WhatsApp: o irmão do Castro mostrou para os amigos e eles pediram (21/12/2026). */
+  let mac = '1.3.0'; try { mac = fs.readFileSync(path.join(CODIGO, 'mac', 'VERSAO'), 'utf8').trim() || mac; } catch {}
+  clipboard.writeText(`Rasante: você fala, ele vê a tela e faz. Grátis para uso pessoal.\n\nNo Mac: abra o Terminal, cole e aperte Enter:\ncurl -fsSL https://github.com/${atualizar.REPO}/releases/download/mac-${mac}/instalar.sh | bash\n\nNo Windows: abra o PowerShell, cole e aperte Enter:\nirm https://raw.githubusercontent.com/${atualizar.REPO}/main/instalar.ps1 | iex\n\nMais: https://github.com/${atualizar.REPO}`);
+  if (Notification.isSupported()) new Notification({ title: 'Copiado', body: 'O jeito de instalar no Mac e no Windows está copiado. É só colar na conversa.' }).show();
+}
+ipcMain.handle('atualizacao', () => publica(atualizacao));
+ipcMain.handle('reiniciar', () => { if (atualizacao.estado === 'pronta') reiniciar(); return atualizacao.estado === 'pronta'; });
+ipcMain.handle('novidades', (_, desde) => ({ atual: VERSAO, desde: String(desde || ''), lista: atualizar.novidades(CODIGO, String(desde || '')) }));
+ipcMain.handle('novidades-abrir', () => abrirNovidades(true));
+ipcMain.handle('novidades-fechar', () => { if (vivo(wnov)) wnov.close(); });
+ipcMain.handle('novidades-todas', () => shell.openExternal(`https://github.com/${atualizar.REPO}/commits/main`));
+ipcMain.handle('convidar', () => convidar());
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
@@ -413,6 +469,8 @@ else {
       if (PROVA) { fs.writeFileSync(path.join(app.getPath('userData'), 'prova-porta.json'), JSON.stringify({ porta: servidor.address().port, senha: servidor.senha })); console.log('PRONTO'); }
       const nova = !PROVA && (meio || !cfg.passeio && !cfg.chegada.vista); if (nova) setTimeout(() => chegada(), 600);      // a primeira vez neste computador, ou a chegada que ficou no meio
       if (cfg.pronto) setTimeout(ligarMotor, 4000);               // o motor já fica de pé: no atalho, é só falar
+      if (!nova) setTimeout(novidadesAoAbrir, 2500);
+      if (!PROVA) { setTimeout(procurarAtualizacao, 45000); setInterval(procurarAtualizacao, 3 * 3600e3); }
       const p = process.argv.find((a) => a.startsWith('rasante://parear')); if (p && !PROVA) parear(p);
       if (PROVA || !nova && process.argv.some((a) => a.includes('abrir'))) { if (win.webContents.isLoading()) win.webContents.once('did-finish-load', abrir); else abrir(); }
     });

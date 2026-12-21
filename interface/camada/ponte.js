@@ -2,6 +2,13 @@
 const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('ponte', {
   receber: (f) => ipcRenderer.on('msg', (_, m) => f(m)),
+  atualizacao: () => ipcRenderer.invoke('atualizacao'),
+  reiniciar: () => ipcRenderer.invoke('reiniciar'),
+  novidades: (desde) => ipcRenderer.invoke('novidades', String(desde || '')),
+  abrirNovidades: () => ipcRenderer.invoke('novidades-abrir'),
+  fecharNovidades: () => ipcRenderer.invoke('novidades-fechar'),
+  todasAsAlteracoes: () => ipcRenderer.invoke('novidades-todas'),
+  convidar: () => ipcRenderer.invoke('convidar'),
   acao: (a) => ipcRenderer.send('acao', String(a)),
   solido: (s) => ipcRenderer.send('solido', !!s),
   lerConfig: () => ipcRenderer.invoke('config-ler'),

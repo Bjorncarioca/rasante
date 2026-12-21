@@ -232,8 +232,18 @@ const pintarMinhaVoz = (tem) => { $('esquecer').hidden = !tem; $('gravarVoz').te
 $('gravarVoz').onclick = () => ponte.chegada('voz'); $('chamarAve').onclick = () => ponte.chegada('');
 $('esquecer').onclick = async () => { await ponte.voz('esquecer'); avisar('Esqueci. Agora ele ouve qualquer pessoa.'); pintarMinhaVoz(false); };
 Object.assign(DESENHOS, { inicio: () => { pintarInicio(); pintarLimite(); }, rotinas: pintarRotinas, sites: pintarSites, memoria: () => { pintarMemoria(); pintarNotas(); }, diario: pintarDiario });
+// ── a atualização: o cartão no pé do menu, como no OpenBot (21/12/2026). Pronta: «Reiniciar»; baixando: só avisa; precisa do instalador: diz como ──
+function pintarAtualizacao(a) {
+  a = a || {}; const c = $('atualizacao'), t = $('atuTexto'), b = $('atuBotao'); $('versao').textContent = a.atual ? `Versão ${a.atual} · novidades` : 'Novidades';
+  c.hidden = !['pronta', 'baixando', 'instalador'].includes(a.estado); c.className = 'atualizacao ' + a.estado; b.hidden = a.estado !== 'pronta';
+  t.textContent = a.estado === 'pronta' ? `Versão ${a.versao} pronta` : a.estado === 'baixando' ? `Baixando a versão ${a.versao}…` : `Versão ${a.versao}: rode o instalador de novo`;
+}
+$('atuBotao').onclick = async () => { $('atuBotao').disabled = true; if (!(await ponte.reiniciar())) $('atuBotao').disabled = false; };
+$('versao').onclick = () => ponte.abrirNovidades();
+ponte.atualizacao().then(pintarAtualizacao);
 ponte.receber((m) => {
   for (const f of OUVINTES) f(m);
+  if (m.tipo === 'atualizacao') pintarAtualizacao(m);
   if (m.tipo === 'aba') mostrar(m.aba); if (m.tipo === 'aprendido' || m.tipo === 'situacao' || m.tipo === 'ajustado') atualizar();
 });
 
