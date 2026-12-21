@@ -8,7 +8,7 @@ const REPO = 'Bjorncarioca/rasante';
 const PASTAS = ['rasante', 'interface/camada', 'marca/oficial'];
 const SOLTOS = ['VERSAO', 'NOVIDADES.json', 'requisitos.txt', 'mac/requisitos-mac.txt', 'mac/VERSAO'];
 const FORA = /(^|\/)(node_modules|__pycache__|\.pytest_cache)(\/|$)|\.pyc$|(^|\/)package-lock\.json$/;
-const TEXTO = /\.(py|js|cjs|mjs|html|css|json|txt|md|svg|ps1|sh|ya?ml|toml|in)$|(^|\/)VERSAO$/i;      // no Windows o instalador grava com CRLF; o GitHub guarda LF: a soma é a do texto, não a da quebra de linha
+const TEXTO = /\.(py|js|cjs|mjs|html|css|json|txt|md|svg|ps1|sh|ya?ml|toml|in)$|(^|[\\/])VERSAO$/i;      // no Windows o instalador grava com CRLF; o GitHub guarda LF: a soma é a do texto, não a da quebra de linha
 
 const posix = (p) => p.split(path.sep).join('/');
 function soma(arquivo) {

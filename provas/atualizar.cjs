@@ -18,6 +18,7 @@ function arvore(raiz, versao, extra = {}) {
 // o instalado veio do instalador do Windows: com CRLF e com lixo que não entra na lista
 const inst = path.join(T, 'instalado'); arvore(inst, '1.2.0', { 'rasante/motor.py': 'print("motor")\r\n', 'rasante/__pycache__/x.pyc': 'lixo', 'interface/camada/node_modules/electron/x.js': 'lixo' });
 assert.deepStrictEqual(a.listar(inst).filter((r) => /pycache|node_modules/.test(r)), [], 'lixo não entra na lista');
+escrever(inst, 'VERSAO', '1.2.0\r\n'); assert.strictEqual(a.soma(path.join(inst, 'VERSAO')), require('crypto').createHash('sha256').update('1.2.0\n').digest('hex'), 'VERSAO (sem extensão) também é texto, com a barra do Windows no caminho');
 assert.strictEqual(a.soma(path.join(inst, 'rasante/motor.py')), require('crypto').createHash('sha256').update('print("motor")\n').digest('hex'), 'a soma é a do texto, não a da quebra de linha');
 // o publicado: 1.3.0 muda oracoes.py e ganha um arquivo
 const pub = path.join(T, 'publicado'); arvore(pub, '1.3.0', { 'rasante/oracoes.py': 'X = 2\n', 'rasante/novo.py': 'Y = 1\n' });
