@@ -3,16 +3,20 @@ const { app, BrowserWindow, Tray, Menu, Notification, globalShortcut, screen, ip
 const { spawn } = require('child_process');
 const crypto = require('crypto'), fs = require('fs'), net = require('net'), path = require('path'), agenda = require('./agenda.js'), mac = require('./mac.js'), { MAC } = mac;
 
-const atualizar = require('./atualizar.js'), INSTALADO = process.env.RASANTE_INSTALADO || path.resolve(__dirname, '..', '..');
-if (!process.env.RASANTE_INSTALADO && !process.env.RASANTE_PROVA) {      // há código mais novo, já conferido, na pasta de dados? É ele que abre. O aplicativo instalado não muda
-  const dados = app.getPath('userData'), nova = atualizar.escolher(INSTALADO, dados);
+const atualizar = require('./atualizar.js'), CASCA = process.env.RASANTE_INSTALADO || '', INSTALADO = CASCA || path.resolve(__dirname, '..', '..');
+delete process.env.RASANTE_INSTALADO;      // o recado da casca instalada vale só para esta abertura: app.relaunch() herda o ambiente, e o «Reiniciar» abriria o instalado em vez da versão nova
+if (CASCA && !atualizar.podeAbrir(app.getPath('userData'), path.resolve(__dirname, '..', '..'))) { app.relaunch(); app.exit(0); return; }      // casca instalada da 1.3.0 (sem a conta): a própria versão nova, que não chegou ao fim duas vezes, se recusa e fica marcada
+if (!CASCA && !process.env.RASANTE_PROVA) {      // há código mais novo, já conferido, na pasta de dados? É ele que abre. O aplicativo instalado não muda
+  const dados = app.getPath('userData'); let nova = null;
+  for (let i = 0; i < 4 && !nova; i++) { const p = atualizar.escolher(INSTALADO, dados); if (!p) break; if (atualizar.podeAbrir(dados, p)) nova = p; }      // abriu duas vezes sem chegar ao fim: fica marcada, e vale a seguinte (ou o instalado)
   if (nova) {
     process.env.RASANTE_INSTALADO = INSTALADO;
     try { require(path.join(nova, 'interface', 'camada', 'principal.js')); return; }
-    catch (e) { atualizar.marcarRuim(dados, atualizar.versaoDe(nova), (e && e.stack) || e); app.relaunch(); app.exit(0); return; }      // falhou ao abrir: fica marcada, e o Rasante volta ao instalado
+    catch (e) { delete process.env.RASANTE_INSTALADO; try { atualizar.marcarRuim(dados, atualizar.versaoDe(nova), (e && e.stack) || e); } catch {} app.relaunch(); app.exit(0); return; }      // falhou ao abrir: fica marcada, e o Rasante volta ao instalado
   }
 }
 const RAIZ = INSTALADO, CODIGO = path.resolve(__dirname, '..', '..'), VERSAO = atualizar.versaoDe(CODIGO), PROVA = process.env.RASANTE_PROVA || '';      // RAIZ: o que veio instalado (Python, vozes, ícones); CODIGO: o código em uso (o instalado, ou a versão nova)      // prova: 'camada' (sem motor), 'visivel' (sem motor e a foto enxerga a camada)
+const conferir = CODIGO === RAIZ ? null : (() => { try { const f = require(path.join(RAIZ, 'interface', 'camada', 'atualizar.js')).integra; return typeof f === 'function' ? f : null; } catch { return null; } })();      // a conferência da casca instalada (a chave dela é a que vale). A casca da 1.3.0 não confere: com ela, nada a reconferir (e a pasta que ela baixou nem tem a lista)
 const PADRAO = { atalho: 'Control+Shift+Space', atalho_ver: {}, atalho_provado: '', modelo: 'claude-sonnet-5-5', velocidade: 1, veu: 1, legenda: true, instrucoes: '', sites: '', rotinas: '', microfone: '', dormir_min: 30, pronto: true, gravar: false, chamar: false, so_eu: true, diario: false, passeio: 0, aprender: false, fora: {}, agenda: {}, provedor: 'claude', modelos: {}, esforcos: {}, rapidos: {}, provedores: {}, reservas: [], provados: {}, trocar: true, abertura: true, falar: false, acessivel: false, voz_dele: '', voz_rapidez: 1, chegada: {}, conta: '', sem_mouse: true, notas: '', privado: false, autonomia: false, falar_tudo: false, contas_ia: true };      // microfone aberto, diário e aprender com o uso, só se a pessoa ligar. `fora`: o que ele aprendeu e ela tirou; `agenda`: a rotina → quando se faz sozinha
 let cfg, win, tray, servidor, motor, linha, aberto = false, area = null, solido = false, digitando = false, wcfg, wche, wnov, quedas = 0, atualizacao = { estado: 'nada' };
 
@@ -93,7 +97,10 @@ const vivo = (w) => w && !w.isDestroyed(), aosPaineis = (m) => { for (const w of
 function ligarMotor() {
   if (motor || PROVA) return;
   const venv = MAC ? path.join(RAIZ, 'python', 'bin', 'python3') : path.join(RAIZ, '.venv', 'Scripts', 'python.exe'), py = process.env.RASANTE_PYTHON || (fs.existsSync(venv) ? venv : 'python');
-  motor = spawn(py, ['-X', 'utf8', '-m', 'rasante.motor'], { cwd: CODIGO, windowsHide: true, env: { ...process.env, ...(CODIGO !== RAIZ ? { RASANTE_MODELOS: process.env.RASANTE_MODELOS || path.join(RAIZ, 'modelos'), RASANTE_VOZ: process.env.RASANTE_VOZ || path.join(RAIZ, 'modelos', 'parakeet') } : {}), ...(MAC ? { PATH: mac.caminhoDosProgramas(), PYTHONDONTWRITEBYTECODE: '1' } : {}), RASANTE_PORTA: String(servidor.address().port), RASANTE_SENHA: servidor.senha }, stdio: ['ignore', 'ignore', 'pipe'] });
+  if (conferir && !conferir(CODIGO)) { mostrar({ tipo: 'responder', texto: 'O código novo do Rasante foi mexido neste computador. Vou reabrir.' }); app.relaunch(); app.quit(); return; }      // mexeram na pasta depois da conferência da abertura: o motor não sobe dela. Reaberta, a casca a recusa, abre o instalado e baixa de novo
+  // versão baixada: no Windows o cache do Python vai para fora da pasta (senão o próprio motor a sujava e ela não abria mais). No Mac, nenhum prefixo: o Mac já não grava cache
+  // (PYTHONDONTWRITEBYTECODE) e o Python leria do prefixo, fora da conferência, um .pyc plantado no lugar do .py conferido (medido em 21/12/2026: «PLANTADO» com o prefixo, o conferido sem ele)
+  motor = spawn(py, ['-X', 'utf8', '-m', 'rasante.motor'], { cwd: CODIGO, windowsHide: true, env: { ...process.env, ...(CODIGO !== RAIZ ? { RASANTE_MODELOS: process.env.RASANTE_MODELOS || path.join(RAIZ, 'modelos'), RASANTE_VOZ: process.env.RASANTE_VOZ || path.join(RAIZ, 'modelos', 'parakeet'), ...(MAC ? {} : { PYTHONPYCACHEPREFIX: path.join(app.getPath('userData'), 'pycache') }) } : {}), ...(MAC ? { PATH: mac.caminhoDosProgramas(), PYTHONDONTWRITEBYTECODE: '1' } : {}), RASANTE_PORTA: String(servidor.address().port), RASANTE_SENHA: servidor.senha }, stdio: ['ignore', 'ignore', 'pipe'] });
   let erro = ''; motor.stderr.on('data', (d) => { erro = (erro + d).slice(-4000); });
   motor.on('error', () => { motor = null; mostrar({ tipo: 'responder', texto: 'Não achei o motor do Rasante nesta máquina.' }); });
   const nasceu = Date.now();
@@ -331,7 +338,7 @@ let animou = 0;
 function configurar(aba) {
   if (wcfg && !wcfg.isDestroyed()) { if (aba) wcfg.webContents.send('msg', { tipo: 'aba', aba }); if (wcfg.isMinimized()) wcfg.restore(); wcfg.show(); wcfg.focus(); return; }
   wcfg = new BrowserWindow({ width: 1080, height: 780, minWidth: 420, minHeight: 480, title: 'Rasante', autoHideMenuBar: true, backgroundColor: '#150a28', icon: path.join(RAIZ, 'marca/oficial/rasante.ico'), webPreferences: { preload: path.join(__dirname, 'ponte.js'), contextIsolation: true, sandbox: true, autoplayPolicy: 'no-user-gesture-required' } });
-  if (process.platform === 'win32') wcfg.setAppDetails({ appId: 'rasante', appIconPath: path.join(RAIZ, 'marca/oficial/rasante.ico'), appIconIndex: 0, relaunchCommand: `"${process.execPath}" "${__dirname}" --abrir`, relaunchDisplayName: 'Rasante' });      // o nome e a ave na barra de tarefas; fixado ali, abre o Rasante, e não o Electron
+  if (process.platform === 'win32') wcfg.setAppDetails({ appId: 'rasante', appIconPath: path.join(RAIZ, 'marca/oficial/rasante.ico'), appIconIndex: 0, relaunchCommand: `"${process.execPath}" "${path.join(RAIZ, 'interface', 'camada')}" --abrir`, relaunchDisplayName: 'Rasante' });      // o nome e a ave na barra de tarefas; fixado ali, abre o Rasante, e não o Electron
   const animar = typeof aba !== 'string' && Date.now() - animou > 4 * 3600e3; if (animar) animou = Date.now();      // a abertura é para receber, não para atrasar: uma vez a cada quatro horas
   wcfg.on('blur', () => capturando && capturar(false)); wcfg.on('closed', () => capturando && capturar(false));
   wcfg.loadFile(path.join(__dirname, 'configurar.html'), { hash: typeof aba === 'string' ? aba : 'inicio', ...(animar ? { query: { abertura: '1' } } : {}) });
@@ -417,13 +424,13 @@ function avisarAtualizacao(r) {
     const n = new Notification({ title: `Rasante ${r.versao} pronto`, body: 'Reinicie para usar a versão nova: no painel ou no menu do Rasante, em «Reiniciar».' }); n.on('click', reiniciar); n.show(); gravar({ ...cfg, avisada: r.versao });
   }
 }
-let procurando = false;
+let procurando = false, outraVez = null;
 async function procurarAtualizacao() {
   if (PROVA || process.env.RASANTE_SEM_ATUALIZAR || procurando) return;
   procurando = true;
   try {
     const r = await atualizar.procurar({ codigo: CODIGO, instalado: RAIZ, dados: app.getPath('userData'), mac: MAC, aviso: (a) => { atualizacao = a; aosPaineis({ tipo: 'atualizacao', ...publica(a) }); } });
-    if (r.estado === 'erro') { if (atualizacao.estado === 'baixando') avisarAtualizacao({ estado: 'nada' }); return; }      // sem internet, GitHub fora: tenta na próxima volta
+    if (r.estado === 'erro') { if (atualizacao.estado === 'baixando') avisarAtualizacao({ estado: 'nada' }); clearTimeout(outraVez); outraVez = setTimeout(procurarAtualizacao, 20 * 60e3); return; }      // sem internet, GitHub fora, cópia do GitHub atrasada: tenta em 20 minutos, não em 3 horas      // sem internet, GitHub fora: tenta na próxima volta
     avisarAtualizacao(r);
     if (r.estado === 'pronta') atualizar.limpar(app.getPath('userData'), [CODIGO !== RAIZ && CODIGO, r.pasta]);
   } finally { procurando = false; }
@@ -443,8 +450,7 @@ function novidadesAoAbrir() {
 }
 function convidar() {
   /** O jeito de instalar, nos dois sistemas, pronto para colar no WhatsApp: o irmão do Castro mostrou para os amigos e eles pediram (21/12/2026). */
-  let mac = '1.3.0'; try { mac = fs.readFileSync(path.join(CODIGO, 'mac', 'VERSAO'), 'utf8').trim() || mac; } catch {}
-  clipboard.writeText(`Rasante: você fala, ele vê a tela e faz. Grátis para uso pessoal.\n\nNo Mac: abra o Terminal, cole e aperte Enter:\ncurl -fsSL https://github.com/${atualizar.REPO}/releases/download/mac-${mac}/instalar.sh | bash\n\nNo Windows: abra o PowerShell, cole e aperte Enter:\nirm https://raw.githubusercontent.com/${atualizar.REPO}/main/instalar.ps1 | iex\n\nMais: https://github.com/${atualizar.REPO}`);
+  clipboard.writeText(`Rasante: você fala, ele vê a tela e faz. Grátis para uso pessoal.\n\nNo Mac: abra o Terminal, cole e aperte Enter:\ncurl -fsSL https://github.com/${atualizar.REPO}/releases/latest/download/instalar.sh | bash\n\nNo Windows: abra o PowerShell, cole e aperte Enter:\nirm https://raw.githubusercontent.com/${atualizar.REPO}/main/instalar.ps1 | iex\n\nMais: https://github.com/${atualizar.REPO}`);
   if (Notification.isSupported()) new Notification({ title: 'Copiado', body: 'O jeito de instalar no Mac e no Windows está copiado. É só colar na conversa.' }).show();
 }
 ipcMain.handle('atualizacao', () => publica(atualizacao));
@@ -458,7 +464,8 @@ ipcMain.handle('convidar', () => convidar());
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.setAppUserModelId('rasante');
-  if (!PROVA && !app.commandLine.hasSwitch('user-data-dir')) { if (process.defaultApp) app.setAsDefaultProtocolClient('rasante', process.execPath, [__dirname]); else app.setAsDefaultProtocolClient('rasante'); }      // o Admin abre por rasante://abrir
+  if (!PROVA && !app.commandLine.hasSwitch('user-data-dir')) { if (process.defaultApp) app.setAsDefaultProtocolClient('rasante', process.execPath, [path.join(RAIZ, 'interface', 'camada')]); else app.setAsDefaultProtocolClient('rasante'); }      // o Admin abre por rasante://abrir. Sempre a casca instalada: a pasta da versão nova some na limpeza, e quem abre por ela pula a escolha
+  if (CODIGO !== RAIZ) atualizar.abrindo(CODIGO);      // conta esta abertura da versão nova; `abriu`, no fim dela, apaga a conta (`podeAbrir`)
   app.on('second-instance', (_, argv) => { const p = argv.find((a) => a.startsWith('rasante://parear')); if (p) parear(p); else if (argv.some((a) => a.startsWith('rasante://configurar'))) configurar(); else abrir(); });
   app.whenReady().then(() => {
     cfg = ler(); const meio = !!cfg.chegada.aberta && !cfg.chegada.feita; sozinho = criarSozinho(); criarCamada(); if (!PROVA) bandeja();
@@ -473,6 +480,7 @@ else {
       if (!PROVA) { setTimeout(procurarAtualizacao, 45000); setInterval(procurarAtualizacao, 3 * 3600e3); }
       const p = process.argv.find((a) => a.startsWith('rasante://parear')); if (p && !PROVA) parear(p);
       if (PROVA || !nova && process.argv.some((a) => a.includes('abrir'))) { if (win.webContents.isLoading()) win.webContents.once('did-finish-load', abrir); else abrir(); }
+      if (CODIGO !== RAIZ) atualizar.abriu(CODIGO);      // a versão nova chegou ao fim da abertura: a conta de `abrindo` zera
     });
   });
   app.on('window-all-closed', () => {});

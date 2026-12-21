@@ -267,7 +267,7 @@ the shortcuts. Then open Rasante, go to **Intelligence** and pick your AI. To un
 **macOS 13 or newer** (Apple chip or Intel). Open Terminal and run:
 
 ```bash
-curl -fsSL https://github.com/Bjorncarioca/rasante/releases/download/mac-1.2.0/instalar.sh | bash
+curl -fsSL https://github.com/Bjorncarioca/rasante/releases/latest/download/instalar.sh | bash
 ```
 
 It picks the right file for your Mac, checks its SHA-256, installs Rasante in Applications and gets the voices ready.
