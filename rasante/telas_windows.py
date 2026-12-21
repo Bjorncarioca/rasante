@@ -1371,20 +1371,33 @@ class TelaWindows:
         finally:
             self._clicando = False
 
+    LENTOS = ("Notepad",)                                     # janelas que embaralham letra chegando depressa
+    LENTO_CAMPO = ("RichEditD2D",)                            # a caixa de texto do Bloco de Notas novo (e de quem a usa)
+
+    def _devagar(self):
+        """O programa da frente embaralha o texto que chega depressa? O Bloco de Notas do Windows 11 repete e troca letras acima de umas 100 por segundo: «Arroz» virava «zzzzzzz» (20/12/2026, 0 de 3 nos
+        ritmos de 12, 4 e 2 letras por vez; 3 de 3 com uma letra a cada 10 ms). Nele, uma letra por vez."""
+        h = u32.GetForegroundWindow()
+        if classe(h) in self.LENTOS:
+            return True
+        g = _FIO(); g.cbSize = ctypes.sizeof(_FIO)
+        return bool(u32.GetGUIThreadInfo(u32.GetWindowThreadProcessId(h, None), ctypes.byref(g)) and g.hwndFocus and classe(g.hwndFocus).startswith(self.LENTO_CAMPO))
+
     def digitar(self, t):
         self._mao(); self._acionado = None; alvo = u32.GetForegroundWindow(); self.escrito = 0; self.mostrar("digitar", **self._campo())
-        for i in range(0, len(t), 12):
+        n, pausa = (1, .01) if self._devagar() else (12, .012)
+        for i in range(0, len(t), n):
             self._checar()
             if u32.GetForegroundWindow() != alvo:             # a janela trocou no meio: o resto do texto não cai no lugar errado
                 raise Pausa("a janela mudou enquanto eu digitava")
-            self.escrito = i + 12
+            self.escrito = i + n
             e = []
-            for c in t[i:i + 12].replace("\r", ""):
+            for c in t[i:i + n].replace("\r", ""):
                 if c == "\n":
                     e += [_ENT(1, _U(ki=_TEC(0x0D, 0, f, 0, _marca()))) for f in (0, 2)]; continue
                 for u in memoryview(c.encode("utf-16-le")).cast("H"):
                     e += [_ENT(1, _U(ki=_TEC(0, u, f, 0, _marca()))) for f in (4, 6)]
-            _enviar(*e); time.sleep(.012)
+            e and _enviar(*e); time.sleep(pausa)
 
     def tecla(self, t, mandado=False):
         """`mandado`: ela pediu com todas as letras uma combinação que ele não aperta sozinho («fecha o Word», «bloqueia o computador»)."""

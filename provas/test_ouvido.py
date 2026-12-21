@@ -7,7 +7,7 @@ from rasante import comandos, ouvidos
 class Escuta(unittest.TestCase):
     """O ouvido inteiro com um modelo de mentira: o que sai quando ela fala, respira e cala."""
 
-    def ouvir(self, *trechos, custo=.0, aberta=True, **k):
+    def ouvir(self, *trechos, custo=.0, aberta=True, diz=None, **k):
         """trechos: (segundos, com voz?). Devolve (ouvido, respiros vistos, vezes que pediu a foto)."""
         import numpy as np
         from rasante import ouvidos
@@ -18,7 +18,7 @@ class Escuta(unittest.TestCase):
             def encerrar(s): pass
             def ler(s):
                 s.t += .02; time.sleep(max(0, s.t - time.perf_counter())); return fila.pop(0) if fila else np.zeros(320, np.float32)
-        antes = ouvidos.Fala.carregar, ouvidos.Fala.escrever; ouvidos.Fala.carregar, ouvidos.Fala.escrever = lambda: None, lambda pcm: time.sleep(custo) or f"{len(pcm) // 1600} décimos"
+        antes = ouvidos.Fala.carregar, ouvidos.Fala.escrever; ouvidos.Fala.carregar, ouvidos.Fala.escrever = lambda: None, lambda pcm: time.sleep(custo) or (diz(pcm) if diz else f"{len(pcm) // 1600} décimos")
         o = ouvidos.Ouvido(Fonte(), ao_respirar=lambda: fotos.append(1), **k); o.iniciar(); self.o = o; frases, self.ordem = [], [None]
         try:
             while fila:
@@ -35,6 +35,31 @@ class Escuta(unittest.TestCase):
 
     def test_respiro_no_meio_nao_fecha_a_frase(self):
         frases, vistos, fotos = self.ouvir((.4, 0), (.8, 1), (.16, 0), (.8, 1), (.5, 0)); self.assertEqual((len(frases), len(vistos), fotos), (1, 2, 2)); self.assertEqual([x is None for x in self.ordem[:4]], [True, False, True, False], 'falando de novo, o respiro de antes não vale mais')
+
+    def test_ditando_um_texto_a_pausa_de_pensar_nao_fecha_a_frase(self):
+        """«Cria um lembrete… pão de queijo… bombom…»: entre um item e outro ela pensa, e a frase continua uma só. Disse «pronto»: fecha na pausa curta. Ordem curta fecha como sempre."""
+        lembrete = lambda pcm: "Cria um lembrete para amanhã com pão" + " e bombom" * (len(pcm) // 16000)
+        frases, *_ = self.ouvir((.4, 0), (.8, 1), (1.4, 0), (.8, 1), (1.6, 0), (.6, 1), (2.6, 0), diz=lembrete); self.assertEqual(len(frases), 1, frases); self.assertIn("bombom", frases[0][0])
+        frases, *_ = self.ouvir((.4, 0), (.8, 1), (1.4, 0), (.8, 1), (.6, 0), diz=lambda pcm: "Cria um lembrete com pão de queijo" + (". Pronto." if len(pcm) > 30000 else "")); self.assertEqual(len(frases), 1, frases)
+        t0 = time.perf_counter(); frases, *_ = self.ouvir((.4, 0), (.8, 1), (1.2, 0), (.8, 1), (.6, 0), diz=lambda pcm: "Abre o bloco de notas"); self.assertEqual(len(frases), 2, frases)
+
+    def test_o_lembrete_que_para_antes_do_que_fazer_e_um_so(self):
+        """«Me lembra amanhã às 8… de ligar pro contador»: na primeira pausa ainda não se sabe do quê, e já é ditado (revisão de 20/12/2026)."""
+        frases, *_ = self.ouvir((.4, 0), (.8, 1), (1.4, 0), (.8, 1), (2.6, 0), diz=lambda pcm: "Me lembra amanhã às 8" + (" de ligar pro contador" if len(pcm) > 40000 else "")); self.assertEqual([f[0] for f in frases], ["Me lembra amanhã às 8 de ligar pro contador"])
+
+    def test_ditado_fecha_sem_escrever_tudo_de_novo(self):
+        """A frase do ditado fecha com 2,2 s calada, e a transcrição da respirada já cobre a voz inteira: escrever de novo os até 45 s atrasava a entrega, e o tempo medido escondia os 2,2 s de espera (revisão de 20/12/2026)."""
+        ouvidas = []; lembrete = lambda pcm: ouvidas.append(len(pcm)) or "Cria um lembrete para amanhã com pão e bombom"
+        frases, *_ = self.ouvir((.4, 0), (.8, 1), (1.4, 0), (.8, 1), (2.6, 0), diz=lembrete); self.assertEqual(len(frases), 1, frases)
+        self.assertLess(max(ouvidas), 5 * 16000, f"a frase fechada foi escrita de novo, com o silêncio do fim: {[round(n / 16000, 1) for n in ouvidas]}")
+        self.assertGreater(self.o.tempos[0], 2.0, "o tempo conta desde que ela calou, 2,2 s antes de a frase fechar")
+
+    def test_ditado_cortado_no_maximo_escreve_ate_o_fim(self):
+        """O recado que passa do máximo é cortado com ela ainda falando: ali a voz acaba no fim do som, e a transcrição de antes do corte, mais curta, não serve (revisão de 20/12/2026)."""
+        antes = ouvidos.MAXIMO_S, ouvidos.DITADO_S, ouvidos.Corte.maximo; ouvidos.MAXIMO_S, ouvidos.DITADO_S, ouvidos.Corte.maximo = 2, 4, 2
+        try: frases, *_ = self.ouvir((.4, 0), (5, 1), (2.6, 0), aberta=False, diz=lambda pcm: f"Cria um lembrete {len(pcm)}")
+        finally: ouvidos.MAXIMO_S, ouvidos.DITADO_S, ouvidos.Corte.maximo = antes
+        self.assertEqual(frases[0][0], "Cria um lembrete 64000", frases)
 
     def test_barulho_que_virou_ingles_nao_chega_a_ninguem(self):
         ditos = []; frases, vistos, _ = self.ouvir((.4, 0), (.8, 1), (.5, 0), (.8, 1), (.5, 0), ao_ouvir=lambda t, fim: ditos.append(t), vale=lambda t: False); self.assertEqual((frases, [v for v in vistos if v], ditos), ([], [], []))

@@ -543,7 +543,7 @@ class Voo:
                 return self._mostrar_rascunho(a, (ali, r.get("id")))
             if not r.get("conteudo") and (pergunta := self._gasta(ali, a.get("alvo"))):
                 return self._perguntar(a, (ali, r.get("id")), pergunta, "pagar")
-            if pergunta := travas.conferir_clique(botao, dito, alvo) or getattr(self.tela, "cuidado", lambda *a: None)(f"{botao} {travas.nome(alvo)}", dito):
+            if pergunta := travas.conferir_clique(botao, dito, alvo, acordo=self.acordo) or getattr(self.tela, "cuidado", lambda *a: None)(f"{botao} {travas.nome(alvo)}", dito):
                 return self._perguntar(a, (ali, r.get("id")), pergunta, travas.tipo(botao, alvo))
             sem = self._apertar(a)
             sem or self.tela.clicar(a["x"], a["y"], 2 if q == "duplo" else 1); self.texto.tudo = False
@@ -583,7 +583,7 @@ class Voo:
                 return self._mostrar_rascunho(a, (self._marca(), self._botao()))
             if (pergunta := travas.conferir_tecla(a["tecla"], self._janela(), self._botao(), self._dela(), self.texto.ler() is not None, campo, self._navegador_sabido())) and "pagamento" in pergunta and getattr(self.tela, "so_com_o_dedo", False):
                 return self._perguntar(a, (self._marca(), self._botao()), pergunta, "pagar")
-            if pergunta := travas.conferir_tecla(a["tecla"], self._janela(), self._botao(), dito, self.texto.ler() is not None, campo, self._navegador_sabido()):
+            if pergunta := travas.conferir_tecla(a["tecla"], self._janela(), self._botao(), dito, self.texto.ler() is not None, campo, self._navegador_sabido(), acordo=self.acordo):
                 return self._perguntar(a, (self._marca(), self._botao()), pergunta, travas.tipo(self._botao()) or ("apagar" if "del" in travas.liso(a["tecla"]) else "pagar" if "pagamento" in pergunta else "enviar"))
             if travas.liso(a["tecla"]).replace(" ", "") == "alt+f4" and any(n in travas.liso(self._janela()) for n in NAVEGADORES) and not re.search(r"\b(?:navegador|programa|janela|aplicativo|" + "|".join(NAVEGADORES) + r")\b", travas.liso(dito)):
                 return "não apertei: fecharia o navegador inteiro, com todas as abas. Para fechar só esta, Ctrl+W", False
@@ -612,7 +612,7 @@ class Voo:
                 return self._mostrar_rascunho(a, (ali, r.get("id")))
             if pergunta := self._gasta(ali, ""):
                 return self._perguntar(a, (ali, r.get("id")), pergunta, "pagar")
-            if pergunta := travas.conferir_clique(ali, dito):            # «deslize para pagar» é um botão como outro qualquer
+            if pergunta := travas.conferir_clique(ali, dito, acordo=self.acordo):            # «deslize para pagar» é um botão como outro qualquer
                 return self._perguntar(a, (ali, r.get("id")), pergunta, travas.tipo(ali))
             self.tela.arrastar(a["x"], a["y"], a["x2"], a["y2"]); return "arrastei a tela", True
         if q == "entrar":                                                # um link pelo nome, esteja onde estiver na página; as conferências são as do clique

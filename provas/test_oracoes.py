@@ -400,9 +400,84 @@ class RevisaoTres(unittest.TestCase):
             l = [ouvir(f) for f in ("manda uma mensagem para a Ana dizendo que eu vou", "abre o Gmail e aí o cara chegou lá em casa")]; o.Fala.escrever = lambda pcm: "manda uma mensagem para a Ana dizendo que eu vou"; a, b = l
             b[0].certo = lambda t: "abre o Gmail e aí o cara chegou lá em casa"
             while a[1] or b[1]: time.sleep(.01); [s.extend(x.falas()) for x, _, s in l]
-            time.sleep(.6); [s.extend(x.falas()) for x, _, s in l]; [x.fechar() for x, *_ in l]
+            time.sleep(1.9); [s.extend(x.falas()) for x, _, s in l]; [x.fechar() for x, *_ in l]      # quem dita só fecha a frase com 2,2 s calada (`ouvidos.DITADO_MS`)
         finally: o.Fala.carregar, o.Fala.escrever = antes
         self.assertEqual((len(a[2]), len(b[2])), (1, 2), "a ordem curta, com a televisão ligada, sai aos 14 s, como sempre")
+
+
+class Ditado(unittest.TestCase):
+    """Quem dita um texto pensa entre um item e outro: o ouvido espera o silêncio comprido. Disse que acabou («pronto», «por aí vai»), a frase fecha logo (20/12/2026, o lembrete do café da manhã)."""
+
+    def test_quem_dita_e_quem_manda(self):
+        for t in ("Cria um lembrete aí para mim", "Anota aí: comprar pão", "Escreve no chat o seguinte", "Coloca a seguinte mensagem", "Abre o bloco de notas e escreve que amanhã tem reunião", "Manda para a Ana que eu chego às 8", "Me lembra de tomar remédio às 8", "Cadastra um cliente novo: nome João"):
+            self.assertTrue(oracoes.ditado(t), t)
+        for t in ("Abre o bloco de notas.", "Pão de queijo.", "Faz sete mais oito na calculadora", "Vai em configurações e desativa o histórico", "Abre os pedidos, depois abre o da Bia", "Pede uma pizza", "Cria uma aba nova", "Coloca em tela cheia", "Marca a caixa de concordo", "Adiciona ao carrinho", "Diz que horas são", "Coloca a nota fiscal na pasta"):
+            self.assertFalse(oracoes.ditado(t), t)
+
+    def test_a_primeira_pausa_do_ditado_nao_fecha(self):
+        """O que já se ouviu quando ela para para pensar pela primeira vez: o conteúdo ainda nem veio («me lembra amanhã às 8… de ligar pro contador»). Fechar ali parte o recado (revisão de 20/12/2026)."""
+        for t in ("Me lembra amanhã às 8", "Me lembra do remédio às 8", "Me lembra daqui a uma hora", "Adiciona leite, ovos", "Adiciona arroz", "Coloca arroz, feijão", "Coloca na agenda dentista quinta às 3", "Coloca no chat", "Coloca aí", "Marca dentista quinta às 3", "Marca uma consulta",
+                  "Cadastra um produto novo", "Cadastra a paciente Maria", "Registra uma despesa de 200 reais", "Lança 150 reais de mercado", "Preenche o nome João Silva", "Cria um usuário, nome João", "Cria uma planilha com nome, telefone", "Cria uma imagem de um gato", "Cria uma pasta chamada",
+                  "Fala no grupo da família que amanhã não tem aula", "Fala que eu chego às 8", "Fala assim: oi, Luana", "Diz a ela que eu chego", "Falar pra Ana que eu chego às 8", "Fala pra Ana o que aconteceu",
+                  "Faz uma lista de compras", "Faz um lembrete para amanhã", "Abre o bloco de notas e anota", "Abre o WhatsApp e avisa a Ana", "Abre a agenda e me lembra de pagar a luz"):
+            self.assertTrue(oracoes.ditado(t), t)
+
+    def test_ordem_curta_que_parece_ditado(self):
+        """Fala de um texto que já está na tela, ou pergunta para ele responder: nada a ditar (revisão de 20/12/2026)."""
+        for t in ("Marca a mensagem como lida", "Marca o e-mail como não lido", "Marca a tarefa como feita", "Coloca o texto em negrito", "Coloca os pedidos em ordem de data", "Coloca a música que eu gosto", "Marca a opção que diz sim", "Marca lembrar de mim", "Marca a segunda opção", "Marca a primeira, a terceira e a quinta", "Adiciona à lista de desejos",
+                  "Adiciona ao carrinho, por favor", "Adiciona o João no grupo", "Cria uma nova pasta aqui", "Cria um documento novo", "Me diz para onde vai esse link", "Me fala para que serve esse botão", "Me diz com quem eu falei ontem", "Me diz ao certo quanto custa", "Fala o que está escrito", "Diz que música é essa", "Manda esse arquivo pra lixeira", "Faz um resumo do texto", "Abre o Gmail e agenda"):
+            self.assertFalse(oracoes.ditado(t), t)
+
+    def test_a_parcial_que_parecia_ditado_se_desfaz(self):
+        """«Coloca a nota…» liga a espera; a frase inteira era «coloca a nota fiscal na pasta», e nada a desligava: 2,2 s calada em vez de 0,28. O pedaço que não tem ordem nenhuma continua não desligando (revisão de 20/12/2026)."""
+        from rasante import ouvidos as o; antes = o.Fala.carregar, o.Fala.escrever; self.addCleanup(lambda: (setattr(o.Fala, "carregar", antes[0]), setattr(o.Fala, "escrever", antes[1]))); o.Fala.carregar = classmethod(lambda c: None); o.Fala.escrever = classmethod(lambda c, p: p if isinstance(p, str) else "")
+        x = o.Ouvido(type("F", (), {"iniciar": lambda s: None, "encerrar": lambda s: None, "ler": lambda s: time.sleep(.01)})()); th = threading.Thread(target=x._escrever, daemon=True); th.start(); x.frase, x.corte.n = 1, 30
+        try:
+            for texto, quer in (("Coloca a nota", o.DITADO_MS / 20), ("Coloca a nota fiscal na pasta", x.corte.base), ("Cria um lembrete", o.DITADO_MS / 20), ("Pão de queijo. Bombom", o.DITADO_MS / 20), ("Cria uma", o.DITADO_MS / 20), ("Cria uma aba nova", x.corte.base)):
+                x.pedidos.put(("respiro", texto, time.perf_counter(), 1)); time.sleep(.1); self.assertEqual(x.corte.pausa, quer, texto)
+        finally: x.encerrar.set(); th.join(1)
+
+    def test_acabou_de_ditar_so_quando_diz_sozinho(self):
+        for t in ("Abacaxi. Por aí vai, entendeu?", "... e frutas. Pronto.", "Anota aí: comprar pão, é isso aí", "Manda para a Ana que eu chego às 8. Pode mandar.", "pronto", "Escreve oi. Obrigado.", "Cadastra um cliente novo: nome João Silva, cidade Belo Horizonte, e salva", "Manda para a Ana que eu chego às 8 e envia", "Abacaxi. Por aí vai. Entendeu?", "Frutas. Por aí vai, né?"):
+            self.assertTrue(oracoes.fechou(t), t)
+        for t in ("o orçamento da obra ficou pronto,", "o bolo ficou pronto", "a festa chegou ao fim", "Cria um lembrete com pão de queijo", "Escreve que o João manda lembranças", "Anota: salvar o arquivo"):
+            self.assertFalse(oracoes.fechou(t), t)
+
+    def test_mandar_enviar_sozinho_e_o_fim(self):
+        """«Envia», «Manda aí», «… Envia.»: é o botão de enviar, não um recado. Esperar 2,2 s atrasava a ordem curta mais comum depois de escrever (revisão de 20/12/2026)."""
+        for t in ("Envia", "Envia.", "Manda aí", "Enviar", "Envia agora", "Publica", "Escreve oi para a Ana. Envia.", "Escreve oi para a Ana. Manda pra ela."):
+            self.assertTrue(oracoes.fechou(t), t)
+        for t in ("Manda para a Ana que eu chego às 8", "Escreve pra Luana: amanhã cedo eu te mando", "Manda uma mensagem pra Luana", "Escreve que o João manda lembranças"):
+            self.assertFalse(oracoes.fechou(t), t)
+
+    def test_infinitivo_da_parcial_tambem_e_ditado(self):
+        """A transcrição parcial sai «Mandar pra Luana…» antes de virar «Manda…»: já é ditado (revisão de 20/12/2026)."""
+        for t in ("Mandar pra Luana que eu chego às 8", "Anotar comprar pão", "Lembrar de tomar remédio às 8"):
+            self.assertTrue(oracoes.ditado(t), t)
+
+    def test_espera_comprida_nao_passa_para_a_proxima_frase(self):
+        """O «está ditando» que chega quando a frase já fechou (a transcrição corre em outra linha) não vale para a seguinte: «abre o bloco de notas» fecha em 0,28 s, como sempre (revisão de 20/12/2026)."""
+        import numpy as np
+        from rasante import ouvidos
+        g = np.random.default_rng(3); som = lambda s, alto: g.normal(0, .12 if alto else .0004, int(16000 * s)).astype(np.float32); c = ouvidos.Corte()
+        def dar(s, alto):
+            x = som(s, alto)
+            for i in range(0, len(x), 320):
+                r = c.alimentar(x[i:i + 320])
+                if r is not None and not isinstance(r, str): return i // 320 + 1
+        dar(.5, 0); dar(.8, 1); c.ditando(True); self.assertEqual(dar(2.4, 0), 110, "o ditado fecha com 2,2 s calada")
+        c.ditando(True)                                         # chegou atrasado: a frase de antes já fechou
+        dar(.8, 1); self.assertEqual(dar(.5, 0), 14, "a frase seguinte, curta, fecha na pausa curta")
+
+    def test_transcricao_atrasada_da_frase_de_antes_nao_liga_o_ditado(self):
+        """A transcrição corre em outra linha e pode chegar quando a frase de antes já fechou e a seguinte começou: o ditado da de antes não faz a ordem curta de agora esperar 2,2 s (revisão de 20/12/2026)."""
+        from rasante import ouvidos as o; antes = o.Fala.carregar, o.Fala.escrever; self.addCleanup(lambda: (setattr(o.Fala, "carregar", antes[0]), setattr(o.Fala, "escrever", antes[1]))); o.Fala.carregar = classmethod(lambda c: None); o.Fala.escrever = classmethod(lambda c, p: p if isinstance(p, str) else "")
+        x = o.Ouvido(type("F", (), {"iniciar": lambda s: None, "encerrar": lambda s: None, "ler": lambda s: time.sleep(.01)})()); th = threading.Thread(target=x._escrever, daemon=True); th.start(); x.frase, x.corte.n = 2, 30
+        try:
+            x.pedidos.put(("respiro", "Cria um lembrete para amanhã com pão", time.perf_counter(), 1)); time.sleep(.1); self.assertEqual(x.corte.pausa, x.corte.base, "a transcrição da frase 1 chegou com a 2 aberta")
+            x.pedidos.put(("respiro", "Cria um lembrete para amanhã com pão", time.perf_counter(), 2)); time.sleep(.1); self.assertEqual(x.corte.pausa, o.DITADO_MS / 20, "a da frase de agora liga")
+            x.pedidos.put(("respiro", "Pão de queijo. Bombom", time.perf_counter(), 2)); time.sleep(.1); self.assertEqual(x.corte.pausa, o.DITADO_MS / 20, "um pedaço torto da mesma frase não desliga: só o fim dito por ela")
+        finally: x.encerrar.set(); th.join(1)
 
 
 class FraseComprida(unittest.TestCase):

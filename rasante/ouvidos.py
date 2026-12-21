@@ -5,7 +5,7 @@ import numpy as np
 from . import travas
 from .comandos import FIXOS, Pontos
 from .medidor import Medidor
-from .oracoes import Oracoes, e_ordem
+from .oracoes import Oracoes, ditado, e_ordem, fechou
 from .pressa import Pressa
 from .vozes import aparar
 
@@ -13,6 +13,7 @@ TAXA = 16000
 PASTA = os.environ.get("RASANTE_VOZ") or str(Path(__file__).resolve().parent.parent / "modelos" / "parakeet")
 JANELA, CURTA, ELA, OUTRA = 8 * TAXA // 5, 7 * TAXA // 5, .33, .2      # 1,6 s de som dizem de quem é a voz, mesmo com conversa por trás; nota baixa: ela mal começou, e 1,4 s guardam o começo; nota para ser ela; nota para ser claramente outra pessoa
 ANTES, PAUSA_MS, MAXIMO_S = 8000, 280, 14                       # guarda 0,5 s de antes da voz: o detector de gente leva até 0,2 s para ter certeza, e o começo da palavra já passou
+DITADO_MS, DITADO_S = 2200, 45                                  # ditando um texto dela, a frase só fecha com 2,2 s calada: entre um item e outro do lembrete ela pensava 1,5 a 2,7 s (20/12/2026); e cabe um recado comprido
 
 
 class Fala:
@@ -48,8 +49,9 @@ class Corte:
     """Onde há voz. Aprende o ruído da sala e não confunde estalo com fala. Puro: recebe som, devolve o que aconteceu. `gente(bloco)` = a chance de ser voz humana (`vozes.Gente`); sem ele, vale só o volume."""
 
     def __init__(self, pausa_ms=PAUSA_MS, gente=None):
-        self.gente, self.sumiu = gente, 0; self.pausa, self.chao, self.buf, self.voz, self.mudo, self.n, self.calibra = pausa_ms / 20, -60.0, np.zeros(0, np.float32), 0, 0, 0, []
+        self.gente, self.sumiu, self.base = gente, 0, pausa_ms / 20; self.pausa, self.chao, self.buf, self.voz, self.mudo, self.n, self.calibra = pausa_ms / 20, -60.0, np.zeros(0, np.float32), 0, 0, 0, []
         self.nivel = None                                       # a altura da voz dela, em dB, quando há mais gente falando: o que é bem mais baixo que isso já é dos outros
+        self.calada = self.base                                 # quantos blocos calados havia no fim da última frase fechada: a pausa do ditado (2,2 s) já voltou à curta quando o resto do ouvido pergunta onde a voz acabou
 
     def alimentar(self, bloco):
         """None, 'comecou', 'falando', 'pausa' (calou agora há pouco) ou um array: a frase fechada."""
@@ -67,19 +69,25 @@ class Corte:
             self.buf = np.concatenate([self.buf, bloco])[-ANTES - len(bloco):]; self.voz = self.voz + 1 if alto else max(0, self.voz - 1)
             if self.voz < 4:
                 return None
-            self.n, self.mudo = self.voz, 0
+            self.n, self.mudo, self.pausa, self.maximo = self.voz, 0, self.base, MAXIMO_S      # frase nova começa com a pausa curta: um «está ditando» que chegou atrasado, da frase de antes, não vale para esta
             return "comecou"
         self.buf = np.concatenate([self.buf, bloco]); self.n += alto; self.mudo = 0 if alto else self.mudo + 1
         if self.mudo >= self.pausa + (10 if self.nivel is not None else 0) or len(self.buf) >= self.maximo * TAXA:
-            n = self.n; frase = self.fechar()
+            n, calada = self.n, min(self.mudo, self.pausa); frase = self.fechar(); self.calada = calada      # cortada no máximo, ela ainda falava: o silêncio do fim é o que houve, não a pausa
             return frase if n >= 8 else "nada"                  # menos de 0,16 s de som alto é estalo, tosse, tecla
         return "pausa" if self.mudo == 4 else "falando"
 
     maximo = MAXIMO_S                                         # a conversa dos outros não acaba nunca: corta. A ordem comprida que ela dita tem o dobro (`Ouvido._escrever`): cortada no meio, a IA recebia metade da mensagem
 
+    def ditando(self, sim):
+        """Ela está ditando um texto: a frase espera o silêncio comprido e cabe mais. Disse «pronto»: volta à pausa curta, e a frase fecha logo."""
+        self.pausa = max(self.base, DITADO_MS / 20) if sim else self.base
+        if sim:
+            self.maximo = max(self.maximo, DITADO_S)
+
     def fechar(self, sobra=0):
         """A frase até aqui, sem as últimas `sobra` amostras. A próxima começa do zero."""
-        frase = self.buf[:len(self.buf) - sobra]; self.buf, self.n, self.voz, self.mudo, self.nivel, self.maximo = np.zeros(0, np.float32), 0, 0, 0, None, MAXIMO_S; return frase
+        frase = self.buf[:len(self.buf) - sobra]; self.buf, self.n, self.voz, self.mudo, self.nivel, self.maximo, self.pausa, self.calada = np.zeros(0, np.float32), 0, 0, 0, None, MAXIMO_S, self.base, self.base; return frase
 
     def ficar(self, amostras):
         """Larga o que veio antes: era de outra pessoa."""
@@ -235,7 +243,7 @@ class Ouvido:
                 continue
             if not isinstance(r, str):                         # a frase fechou
                 self.mistura = self.frase if self.dela == self.frase and agora - self.outros < 10 else self.mistura
-                self.pedidos.put(("fecha", r, agora - self.corte.pausa * .02, self.frase)); continue
+                self.pedidos.put(("fecha", r, agora - self.corte.calada * .02, self.frase, self.corte.calada)); continue      # quando ela calou: no ditado, 2,2 s antes, não 0,28 s
             if r == "nada":
                 self.pedidos.put(("nada", None, agora)); continue
             if r == "comecou" or self.corte.mudo == 0:
@@ -247,9 +255,9 @@ class Ouvido:
             if self.outra and (r == "pausa" or not vistas and self.corte.n >= 60) and (self.dela != self.frase or self.decisivo()):      # 1,2 s de voz já dizem quem é; na pausa, confere com a frase inteira
                 vistas += 1; self.provas.put((self.frase, self.corte.buf, 0))
             if r == "pausa":                                   # calou: transcreve já, sem esperar a pausa acabar, e a foto da tela é deste instante
-                self.ao_respirar(); self.pedidos.put(("respiro", self.corte.buf, agora))
+                self.ao_respirar(); self.pedidos.put(("respiro", self.corte.buf, agora, self.frase))
             elif self.corte.n >= 18 and self.corte.mudo == 0 and self.pedidos.empty() and agora - ultima > max(.25, (1.5 if self.custo < .4 and self.adianta() else 4) * self.custo):      # falando: até 3 vezes por segundo, e menos numa máquina lenta: serve só para a frase ir aparecendo, e a última transcrição não pode pegar fila
-                ultima = agora; self.pedidos.put(("parcial", self.corte.buf, agora))
+                ultima = agora; self.pedidos.put(("parcial", self.corte.buf, agora, self.frase))
 
     def _serve(self, texto, frase, espera=0.0, contar=False):
         """O que vale da frase: ela inteira, só o «para», ou ''. Mandar parar vale sempre, venha de quem vier; mas o que vem emendado («para, apaga tudo») e todo o resto têm de ser português e não podem ser a voz de outra pessoa.
@@ -284,7 +292,14 @@ class Ouvido:
                         self._respiro = (quando, self.oracoes.resto(certa) or certa)
                 self._dizendo = ""
                 if q == "parcial" and len(pcm) > 8 * TAXA and self.corte.n and e_ordem(texto):
-                    self.corte.maximo = 2 * MAXIMO_S
+                    self.corte.maximo = max(self.corte.maximo, 2 * MAXIMO_S)
+                if self.corte.n and texto and frase[:1] in ([], [self.frase]):      # ditando: a frase só fecha quando ela acaba de verdade, ou quando diz que acabou. A transcrição atrasada da frase de antes não manda na de agora
+                    if fechou(texto):
+                        self.corte.ditando(False)
+                    elif ditado(texto):                        # uma transcrição torta depois («Mandar…» em vez de «Manda…») não desliga a espera: só o fim dito por ela
+                        self.corte.ditando(True)
+                    elif e_ordem(texto):                       # a mesma ordem, agora com mais palavras, é curta: «Coloca a nota…» era «coloca a nota fiscal na pasta». Sem isto, a parcial ligava a espera e nada desligava
+                        self.corte.ditando(False)
                 if texto and self._serve(texto, self.frase):
                     self.ao_ouvir(texto, False); self._dizendo = texto
                     for ordem in self.oracoes.parcial(texto, self.adianta() and self._e_ela(self.frase)):
@@ -292,13 +307,13 @@ class Ouvido:
                 continue
             self._respiro = None
             if q == "fecha":
-                fala = len(pcm) - self.corte.pausa * 320        # onde a voz acabou
+                fala = len(pcm) - (frase[1] if len(frase) > 1 else self.corte.pausa) * 320        # onde a voz acabou: o silêncio que fechou ESTA frase (`Corte.calada`). A pausa de agora já é a da próxima, e com ela o ditado inteiro era escrito de novo
                 if frase and frase[0] == self.mistura:
                     pcm, texto = self.recorte(pcm), ""
                 if not (texto and feito >= fala):
                     texto, certa = self.certo(Fala.escrever(pcm)), None
                 texto = certa or self._acertar(texto)
-                if texto := texto and self._serve(texto, *frase, espera=.25, contar=True):
+                if texto := texto and self._serve(texto, *frase[:1], espera=.25, contar=True):
                     self.tempos.append(time.perf_counter() - quando); falta = self.oracoes.resto(texto)
                     if falta:
                         self.calou = quando; self.prontas.put((falta, True))

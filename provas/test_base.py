@@ -711,6 +711,24 @@ class Novidades(unittest.TestCase):
     def test_falar_com_alguem_e_mandar_enviar(self):
         for f, e in (("fala pro Marcelo que eu chego às dez", True), ("avisa a Luana", True), ("pergunta para o contador da nota", True), ("diz pra ela que sim", True), ("escreve oi pro Marcelo", False), ("me fala o que é urgente", False)): self.assertEqual(t.conferir_clique("Enviar", f) is None, e, f)
 
+    def test_palavra_do_recado_nao_manda_enviar(self):
+        """«Escreve no chat: … te mando amanhã cedo»: o «mando» é do recado (20/12/2026: a transcrição ouviu «te manda» e ele clicou em Enviar sozinho). Vale o envio dito antes de escrever ou no fim."""
+        for f in ("Escreve no chat a seguinte mensagem: Oi, Luana. O orçamento da obra ficou pronto. Te manda amanhã cedo.", "Escreve no chat a seguinte mensagem. Oi, Luana. Te mando amanhã."):
+            self.assertIsNotNone(t.conferir_clique("Enviar", f), f); self.assertIsNotNone(t.conferir_tecla("enter", "WhatsApp", "", f, campo="Mensagem"), f)
+        for f in ("Escreve no chat: oi, cheguei em casa. Pode mandar.", "Mandar pra Luana, oi, cheguei em casa, já te ligo. Pode mandar.", "Manda pra Luana: oi, cheguei em casa", "Escreve para a Ana que eu chego às 8 e manda", "Responde a Ana escrevendo que eu chego às 8", "Escreve oi para a Ana. Envia."):
+            self.assertIsNone(t.conferir_clique("Enviar", f), f); self.assertIsNone(t.conferir_tecla("enter", "WhatsApp", "", f, campo="Mensagem"), f)
+
+    def test_envio_dito_depois_do_recado_e_o_sim_dado_a_ia(self):
+        """O envio dito depois do recado, com para quem e como, é ordem: «… e manda pro João», «… e envia o e-mail, por favor». O sim dado à pergunta da IA («posso enviar?» «pode») vale inteiro.
+        «Bota no chat: …» e «a mensagem é: …» também abrem recado (revisão de 20/12/2026)."""
+        for f in ("Escreve oi e manda pro João", "Escreve pra Luana que eu chego às 8 e manda pra Luana", "Escreve bom dia e manda para todos", "Escreve o e-mail pro João e envia o e-mail", "Escreve isso e manda, por favor", "Escreve oi e depois envia", "Escreve que eu chego às 8 e manda agora mesmo", "Escreve oi pra Ana e responde ela", "Escreve oi depois envia", "Não escreve nada, só manda"):
+            self.assertIsNone(t.conferir_clique("Enviar", f), f); self.assertIsNone(t.conferir_tecla("enter", "WhatsApp", "", f, campo="Mensagem"), f)
+        for f in ("Escreve no chat a seguinte mensagem. Oi, Luana. Manda amanhã cedo.", "Escreve pra Luana: revisa o contrato e manda o orçamento", "Escreve pra Luana: revisa o contrato e manda pro cliente", "Bota no chat da Luana: te manda amanhã cedo", "Abre o chat da Luana. A mensagem é: te manda amanhã cedo", "Preenche a mensagem com: me manda o relatório"):
+            self.assertIsNotNone(t.conferir_clique("Enviar", f), f); self.assertIsNotNone(t.conferir_tecla("enter", "WhatsApp", "", f, campo="Mensagem"), f)
+        dito, acordo = "Escreve no chat da Luana: oi, cheguei. Posso enviar a mensagem?. pode", "Posso enviar a mensagem?"      # como `Voo._dito` junta: pedido[:topou]. acordo. pedido[topou:]
+        self.assertIsNone(t.conferir_clique("Enviar", dito, acordo=acordo)); self.assertIsNone(t.conferir_tecla("enter", "WhatsApp", "", dito, campo="Mensagem", acordo=acordo))
+        self.assertIsNotNone(t.conferir_clique("Enviar", "Escreve no chat da Luana: oi. Posso escrever?. pode, escreve que te manda amanhã", acordo="Posso escrever?"), "o que ela disse depois do sim também tem recado")
+
     def test_botao_de_dinheiro_sempre_pergunta(self):
         for b in ("Investir", "Sacar", "Depositar", "Resgatar", "Recarregar"): self.assertIsNotNone(t.conferir_clique(b, "abre o banco"), b)
         for b, f in (("Investir", "investe cem reais"), ("Sacar", "saca o dinheiro"), ("Depositar", "deposita isso")): self.assertIsNone(t.conferir_clique(b, f), f)

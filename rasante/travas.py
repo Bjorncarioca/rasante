@@ -109,14 +109,52 @@ def tipo(*nomes):
     return "pagar" if any(DINHEIRO.search(liso(n)) for n in nomes) else next((t for t in ("pagar", "apagar", "remover", "publicar", "enviar") if t in achou), "")      # o mais grave manda: «Enviar Pix» é pagar, não enviar
 
 
-def conferir_clique(rotulo, fala, alvo=""):
+ESCREVE = re.compile(r"\b(?:escrev(?:e|a|er)|digit(?:a|e|ar)|anot(?:a|e|ar)|coloc(?:a|ar|que)|poe|ponha|bot(?:a|e|ar)|inser(?:e|ir)|insira|col(?:a|e|ar)|preench(?:e|a|er)|redig(?:e|ir)|redija)\b|\b(?:mensagem|texto|recado)(?: (?:e|eh|sera|vai ser))?\s*:")      # «bota no chat: …», «a mensagem é: …» também abrem o recado
+FECHO_ENVIO = re.compile(r"(?:^|[.,;:!?]|\b(?:e|depois|entao|seguida))\s*(?:(?:pode|ja|agora|e|depois|entao|em seguida|tambem|so)\s+)*(?:envi(?:a|e|ar)|mand(?:a|e|ar)|respond(?:e|a|er)|dispar(?:a|e|ar)|encaminh(?:a|e|ar))(?P<resto>(?:[\s,]+[\w-]+){0,6})\W*$")
+DEPOIS_DO_ENVIO = set("ai agora ja logo mesmo direto tambem de uma vez por favor obrigado obrigada valeu ta beleza ok isso tudo ela ele eles elas mim a o mensagem msg e-mail email resposta texto recado todos todo mundo grupo pessoal".split())      # «… e envia o e-mail, por favor», «… e manda pra todos»; «… e manda o orçamento» ainda é recado
+DESTINO, INTRODUZ = set("pra pro para pras pros ao aos no na com".split()), re.compile(r":|\b(?:que|seguinte|dizendo|falando)\b")
+
+
+def _so_para_quem(t, ini, f):
+    """O que vem depois do verbo de enviar é só para quem e como («pro João», «o e-mail», «por favor»)? Então é ordem, não mais recado. Sem «que» nem «:», o texto é curto («escreve oi e manda
+    pro João») e o nome vale; com eles, só vale o nome de quem ela disse antes do recado («escreve pra Luana que… e manda pra Luana»), e «… revisa e manda pro cliente» é recado."""
+    meio = t[ini:f.start()]; c = INTRODUZ.search(meio); quem = set(re.findall(r"[\w-]+", meio[:c.start()] if c else meio)[:6]); dest = 0
+    for w in re.findall(r"[\w-]+", f["resto"]):
+        if w in DESTINO:
+            dest = 2
+        elif dest and (not c or w in quem):
+            dest -= 1
+        elif w not in DEPOIS_DO_ENVIO:
+            return False
+    return True
+
+
+def sem_recado(fala, acordo=""):
+    """O pedido sem o recado que ela dita: em «escreve no chat: te mando amanhã cedo», o «mando» é do recado, não ordem de enviar (20/12/2026: a transcrição ouviu «te manda», e ele
+    clicou em Enviar sozinho). Valem o envio dito antes de escrever («manda pra Luana: …») e o dito no fim («… pode mandar», «… e envia pro João»). `acordo`: o que a IA perguntou e ela topou
+    (`Voo._dito` o põe no meio do pedido): não é recado, vale inteiro; «posso enviar?» «pode» libera o Enviar."""
+    s = str(fala)
+    if acordo and (i := s.find(f". {acordo}. ")) >= 0:
+        return f"{sem_recado(s[:i])} . {acordo} . {sem_recado(s[i + len(acordo) + 4:])}"
+    if acordo and s.strip() == acordo.strip():                  # pedido de outro programa: só vale o que ela topou
+        return s
+    t = liso(s); m = ESCREVE.search(t)
+    if not m:
+        return s
+    f, pos = None, m.end()
+    while f is None and (g := FECHO_ENVIO.search(t, pos)):      # o primeiro candidato pode ser recado («… e manda o orçamento e envia»): tenta o seguinte
+        f, pos = (g if _so_para_quem(t, m.end(), g) else None), g.start() + 1
+    return t[:m.end()] + (" . " + f.group(0) if f else "")
+
+
+def conferir_clique(rotulo, fala, alvo="", acordo=""):
     """None = pode. Texto = a pergunta a fazer. `rotulo` é o que o SISTEMA diz que está no ponto do clique; `alvo`, o que a IA disse que ia clicar: basta um dos dois ser sensível."""
     if AVISOS.search(liso(fala)) and mandou(LIMPA, fala) and all(not t or DOS_AVISOS.fullmatch(" ".join(re.findall(r"[a-z]+", liso(t)))) for t in (rotulo, alvo)):      # «limpa minhas notificações»: é o botão «Limpar tudo» da bandeja, e foi isso que ela mandou (uso real, 17/12/2026)
         return None
     for t in (rotulo, alvo):
         inteiro = " ".join(re.findall(r"[a-z0-9]+", liso(t)))      # «clica em Place order»: disse o nome do botão
         for botao, dito in SENSIVEIS:
-            if botao.search(liso(t)) and not mandou(dito, fala) and not (len(inteiro) < 40 and mandou(re.compile(rf"\b(?:clica|clique|clicar|aperta|aperte|apertar|toca)\b.*\b{inteiro}\b"), fala)):
+            if botao.search(liso(t)) and not mandou(dito, sem_recado(fala, acordo) if dito is SENSIVEIS[2][1] else fala) and not (len(inteiro) < 40 and mandou(re.compile(rf"\b(?:clica|clique|clicar|aperta|aperte|apertar|toca)\b.*\b{inteiro}\b"), fala)):
                 return f"Isso aperta «{nome(t)}». Posso?"
     return None
 
@@ -161,17 +199,17 @@ def mandou_a_tecla(tecla, fala):
     return mandou(re.compile(rf"\b(?:aperta|aperte|apertar|pressiona|pressione|tecla|da|de|dar)\b(?: (?:o|a|um|uma|no|na|tecla))* {tecla}\b"), fala)
 
 
-def conferir_tecla(combinacao, janela, foco, fala, em_campo=True, campo="", navegador=False):
+def conferir_tecla(combinacao, janela, foco, fala, em_campo=True, campo="", navegador=False, acordo=""):
     """Enter também aperta botão e também envia; Delete fora de um campo de texto apaga arquivo, mensagem, linha. None = pode; texto = a pergunta. `foco` é o nome do BOTÃO em foco ('' = o foco não está num botão); `campo`, o do campo de texto. Num navegador sabe-se sempre se o foco está num campo; em outro programa, não: na dúvida, pergunta."""
     t = frozenset(x.strip().lower() for x in str(combinacao).split("+"))
     if t in (frozenset(("enter",)), frozenset(("space",)), frozenset(("espaco",))) and foco:
-        return conferir_clique(foco, fala)
+        return conferir_clique(foco, fala, acordo=acordo)
     if t in (frozenset(("delete",)), frozenset(("del",))) and not em_campo and not mandou(SENSIVEIS[1][1], fala) and not mandou_a_tecla("(?:delete|del)", fala):
         return f"Isso apaga o que está selecionado em «{nome(janela, 50)}». Posso?"
     if t == frozenset(("enter",)) and em_campo and campo and DINHEIRO.search(liso(campo)) and not e_busca(campo) and not mandou(SENSIVEIS[3][1], fala):      # o formulário de um pagamento vai com Enter
         return f"Isso pode confirmar o pagamento em «{nome(janela, 50)}». Posso?"
     envia = t == frozenset(("ctrl", "enter")) or t == frozenset(("enter",)) and (CHATS.search(liso(janela)) and (em_campo or not navegador) and not e_busca(campo) or e_mensagem(campo, janela))
-    return f"Isso envia o que está escrito em «{nome(janela, 50)}». Posso?" if envia and not mandou(SENSIVEIS[2][1], fala) and not mandou_a_tecla("enter", fala) else None
+    return f"Isso envia o que está escrito em «{nome(janela, 50)}». Posso?" if envia and not mandou(SENSIVEIS[2][1], sem_recado(fala, acordo)) and not mandou_a_tecla("enter", fala) else None
 
 
 def quebra_envia(texto, janela):

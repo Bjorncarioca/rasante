@@ -124,6 +124,23 @@ class Maos(Base):
         with self.assertRaises(Pausa): t.digitar("x" * 100)
         self.assertLessEqual(t.escrito, 36)
 
+    def test_no_bloco_de_notas_novo_uma_letra_por_vez(self):
+        """O Bloco de Notas do Windows 11 embaralha letra que chega depressa («Arroz» virava «zzzzzzz», 20/12/2026): nele, uma letra por envio, e o texto inteiro chega igual. No navegador, segue depressa."""
+        for janela, quer in (("Notepad", 2), ("Chrome_WidgetWin_1", 24)):
+            t, u = self.tela(); u.GetClassNameW = lambda h, b, n, j=janela: setattr(b, "value", j); lotes = []
+            u.SendInput = lambda n, a, tam, u=u: lotes.append(n) or U32.SendInput(u, n, a, tam)
+            t.digitar("Feijão, café\nok"); self.assertEqual(max(lotes), quer, janela)
+            self.assertEqual("".join(e[1] if e[1] != 13 else "\n" for e in u.env if e[0] == "tecla" and e[2] in (0, 4)), "Feijão, café\nok")
+
+    def test_bloco_de_notas_pelo_campo_em_foco_e_no_ritmo_medido(self):
+        """A caixa do Bloco de Notas novo (RichEditD2D) também recebe uma letra por vez quando a janela da frente tem outro nome; e no ritmo medido, uma letra a cada 10 ms (1 a cada 5 ms deu 0 de 3; revisão de 20/12/2026)."""
+        t, u = self.tela(); u.GetClassNameW = lambda h, b, n: setattr(b, "value", "RichEditD2DPT" if h == 5 else "ApplicationFrameWindow"); u.GetGUIThreadInfo = lambda tid, p: setattr(p._obj, "hwndFocus", 5) or 1; lotes, dormiu = [], []
+        u.SendInput = lambda n, a, tam, u=u: lotes.append(n) or U32.SendInput(u, n, a, tam)
+        relogio = tw.time; tw.time = type("T", (), {"__getattr__": lambda s, k: getattr(relogio, k), "sleep": staticmethod(dormiu.append)})()
+        try: t.digitar("Arroz")
+        finally: tw.time = relogio
+        self.assertEqual(max(lotes), 2); self.assertEqual(len(dormiu), 5); self.assertGreaterEqual(min(dormiu), .01)
+
     def test_o_ouvido_nao_troca_o_monitor_da_vez(self):
         t, u = self.tela(nomes=[("Salvar", 2000, 10, 80, 20)]); a = t._ponto(640, 360); t.monitor = (1280, 0, 3840, 1440); self.assertEqual(t.visivel("salvar", adotar=False)[0], "Salvar"); self.assertEqual(t._ponto(640, 360), a)
         v = t.visivel("salvar"); self.assertEqual(t._ponto(v[1], v[2]), (2000, 10)); t._nomes = (1, time.perf_counter() - 60, t._nomes[2]); self.assertIsNone(t.visivel("salvar")); t._nomes = (9, time.perf_counter(), t._nomes[2]); self.assertIsNone(t.visivel("salvar"))      # leitura velha ou de outra janela não vale
@@ -205,6 +222,12 @@ class Conversa(Base):
     def test_o_que_ela_topou_vale_como_dito(self):
         longo = "palavra " * 30; t, u = self.tela(); t.rotulos.campo = lambda: ("1", longo); ia = Ia({"acao": "perguntar", "diz": "Posso escrever neste documento?"}, [{"acao": "digitar", "texto": "oi"}, self.P]); self.voar(t, ia, [["anota oi"], ["pode"]]); self.assertEqual(len([e for e in u.env if e[0] == "tecla"]), 4)
         t, u = self.tela(); t.rotulos.campo = lambda: ("1", longo); ia = Ia({"acao": "perguntar", "diz": "Posso escrever neste documento?"}, [{"acao": "digitar", "texto": "oi"}, self.P]); self.voar(t, ia, [["anota oi"], ["não, deixa quieto isso aí não"]]); self.assertEqual([e for e in u.env if e[0] == "tecla"], [])
+
+    def test_o_sim_a_pergunta_de_enviar_vale_com_recado(self):
+        """«Escreve no chat da Luana: oi, cheguei», a IA pergunta «Posso enviar a mensagem?», ela diz «pode»: o Enviar sai sem segunda pergunta. O recado sai da conferência do envio; o sim dado à IA, não (revisão de 20/12/2026)."""
+        X, Q = self.C("Enviar"), {"acao": "perguntar", "diz": "Posso enviar a mensagem?"}
+        t, u = self.tela("Enviar"); q, *_ = self.voar(t, Ia(Q, [X, self.P]), [["escreve no chat da Luana: oi, cheguei"], ["pode"]]); self.assertEqual(len(self.cliques(u)), 1, q); self.assertNotIn("pergunta", q)
+        t, u = self.tela("Enviar"); q, *_ = self.voar(t, Ia(Q, [X, self.P]), [["escreve no chat da Luana: oi, cheguei"], ["não"]]); self.assertEqual(self.cliques(u), [], q)
 
     def test_o_acordo_morre_com_a_recusa_e_com_o_pedido(self):
         X = self.C("Excluir cliente"); Q = {"acao": "perguntar", "diz": "Posso apagar o cliente Marcelo?"}

@@ -2,7 +2,7 @@
 numa frase de cinco segundos (medido contra o Skydive em 20/12/2026: ele clicava 1 a 2,4 s depois de ela COMEÇAR a falar).
 Só segue antes da hora o que se desfaz com um «volta»: abrir, entrar, clicar, procurar. Enviar, pagar, apagar, texto ditado, condição («se», «quando») e correção («não, o outro») esperam ela acabar."""
 import re
-from .travas import A_TOA, DITA, MANDA, SENSIVEIS, liso
+from .travas import A_TOA, DITA, DITA_A, MANDA, SENSIVEIS, liso
 
 # só sai antes da hora o que COMEÇA com um destes: mostra ou muda de lugar. O resto («faz um pix…», «liga para a Ana», «lembra que eu prefiro…», «o João chegou em casa») espera a frase inteira: uma lista do que é proibido sempre esquece alguma coisa
 SOLTA = re.compile(r"(?:abr(?:e|a|ir)|acess(?:a|e|ar)|entr(?:a|e|ar)|vai|va|vamos|clic(?:a|ar)|clique|apert(?:a|e|ar)|toca|toque|tocar|mostr(?:a|e|ar)|ve|ver|veja|procur(?:a|e|ar)|pesquis(?:a|e|ar)|busca|busque|buscar|ach(?:a|e|ar)|encontr(?:a|e|ar)|volt(?:a|e|ar)|sob(?:e|a)|desc(?:e|a)|rol(?:a|e|ar)|open|go|click|show|find|search|scroll)\b")
@@ -45,6 +45,53 @@ LONGAS = DITA | set("anota anote fala fale diz diga avisa avise pergunta pergunt
 def e_ordem(texto):
     """Alguma ordem da frase leva um texto ou dados dela («manda para a Ana que…», «abre o WhatsApp e escreve…», «cadastra um cliente…»)? Só essas são compridas. «Abre o Gmail» com a televisão ligada não é: esperar o dobro atrasaria a ordem curta."""
     return any((p := _pal(_limpa(x))) and (p[0] in LONGAS or MONTA.match(p[0])) for *_, x in partes(texto))
+
+
+CURTAS = set("faz faca resume resuma pede peca".split())      # «faz sete mais oito», «pede uma pizza»: levam texto, mas ninguém dita um parágrafo nelas
+INFINITIVOS = set("mandar enviar escrever digitar responder anotar avisar perguntar comentar publicar postar".split())      # a transcrição parcial sai «Mandar pra Luana» antes de virar «Manda»
+PURAS = DITA | INFINITIVOS | set("anota anote avisa avise pergunta pergunte comenta comente publica publique posta poste redige redija agenda agende lembra lembre lembrar".split())      # sempre levam um texto dela ou um recado: «me lembra amanhã às 8… de ligar pro contador» para para pensar antes do «de»
+FICHA = re.compile(r"(?:cadastr|registr|preench|lanc)\w+")      # os dados vêm depois, um a um, seja de cliente, produto ou despesa
+COMPOE = set("coloca coloque colocar poe ponha bota bote marca marque marcar".split())      # levam texto às vezes: «coloca a seguinte mensagem» sim, «coloca em tela cheia» não
+CONTEUDO = re.compile(r":|\b(?:seguinte|lembretes?|listas?|notas?(?! fisca)|anotac\w+|mensage\w+|recados?|textos?|e-?mails?|eventos?|reunia\w*|reunio\w*|compromissos?|tarefas?|agenda|calendario|consultas?|horarios?|dizendo|escrevendo|falando|lembrando)\b|\b(?:um|uma|nov[oa]) (?:\w+ )?(?:clientes?|cadastros?|contatos?|pedidos?|lancamentos?)\b"
+                      r"|\b(?:um|uma|o|a) (?:titulo|assunto|observac\w+|comentarios?|descricao)\b|^marc\w+ uma? (?!d[aeo]s?\b|opc|caix)|^\w+ (?:(?:ai|la) )?(?:no|na) (?:chat|grupo|conversa|assunto|comentarios?|legenda|titulo|descricao|corpo|campo)\b|^(?:coloca|coloque|poe|ponha|bota|bote)(?: ai)?$")
+QUANDO = re.compile(r"\b(?:amanha|hoje|terca|sabado|domingo)\b|(?<!\ba )\b(?:segunda|quarta|quinta|sexta)\b|\bas \d|\bdia \d")      # «marca dentista quinta às 3»; «marca a segunda opção» não
+ITENS = re.compile(rf"(?!marc)\w+ [^,]+, ?(?!(?:{'|'.join(ENFEITE)})\b)\w|(?:adicion|inclu)\w+ (?!(?:o|a|os|as|um|uma|uns|umas|ess[ae]s?|est[ae]s?|isto|isso|aquel\w+|aos?|n[oa]s?|em|pr[ao]|para|mais|outr[oa]s?|tudo|tod[oa]s?|el[ea]s?|meu|minha|nov[oa]s?)\b)\w")      # «coloca arroz, feijão», «adiciona leite»; «adiciona o João», «adiciona ao carrinho, por favor» não
+RELATIVA = re.compile(r"\w+ (?:o|a|os|as|ess[ae]s?|aquel\w+) \w+ que\b")      # «coloca a música que eu gosto»: o «que» é da música. «Coloca no grupo que amanhã…» é o recado
+ACABADA = re.compile(r"\bcomo (?:nao )?(?:lid|feit|conclu|pag|importante|favorit|spam|entregue|resolvid|pront)\w*$|\bem (?:negrito|italico|maiuscul\w+|ordem(?: \w+){0,3})$|\blista de (?:desejos|favoritos|reproducao)$")      # fala de um texto que já está na tela, e acabou: «marca a mensagem como lida»
+CRIA_JA = re.compile(r"cri(?:a|e|ar) (?:(?:o|a|um|uma|outr[oa]|mais|nov[oa]) )*(?:aba|janela|guia|pasta|conta|atalho|grupo|perfil|arquivo|linha|coluna|pagina|slide|camada|(?:documento|planilha|apresentacao)(?= (?:nov|em branco)))(?: (?:nov[oa]|em branco|vazi[oa]|anonim[oa]|aqui|ai|agora|por favor|n[oa] (?:area de trabalho|desktop|navegador|chrome)))*")      # inteira assim; «cria uma pasta chamada…» e «cria uma imagem de…» ainda vão continuar
+MANDA_LA = re.compile(r"(?:mand|envi)\w+ (?:\w+ ){0,5}(?:lixeira|lixo|impressora|imprimir)")      # «manda esse arquivo pra lixeira»: não é recado
+FAZ = re.compile(r"(?:faz|faca|fazer) (?:o |a |um |uma )?(?:nov[oa] )?(?:lembrete|lista|nota(?! fiscal)|anotac|mensage|recado|e mail|email)")      # «faz uma lista de compras…»
+OUVE = re.compile(r"\w+ (?:(?:com|para|pra|de|em|a) )?(?:qual|quais|quant\w+|quem|quando|onde|como|o que|que (?:horas?|dias?|data|mes|ano|musica|filme|site|lugar|cor|tipo|numero|serve))\b")      # «diz que horas são», «diz para onde vai»: quem fala é ele
+SEGUIDA = re.compile(r"(?:[,;.]|\b(?:e|depois|ai|entao)\b)\s*(?:(?:me|ja|depois|ai)\s+)*(?:anot[ae]|avis[ae]|pergunt[ae]|coment[ae]|lembr[ae]|redige|redija|agend[ae](?=\s+\w))\b")      # «abre o bloco de notas e anota…»: estes não partem a frase em `partes`
+
+
+FECHOU = re.compile(r"(?:(?:^|[.,;:!?]\s*)(?:e\s+)?(?:pronto|e isso(?: ai)?|so isso|por ai vai|terminei|acabei|fim|pode (?:escrever|colocar|mandar|enviar|anotar|salvar|digitar|por|botar)|obrigad[oa])(?:[\s,.;!?]+(?:entendeu|ta bom|ta|beleza|ok|certo|viu|tchau|ne))?|(?:^|[\s,])e (?:salva|salve|envia|envie|manda|mande|publica|publique|posta|poste|confirma|confirme)"
+                    r"|(?:^|[.,;:!?]\s*)(?:(?:pode|ja|agora)\s+)?(?:envia|envie|enviar|manda|mande|mandar|publica|publique|publicar|posta|poste|postar)(?:\s+(?:ai|agora|ja|logo|isso|tudo|a mensagem|o e-?mail|pra (?:mim|ela|ele)))?)\W*$")      # sozinho, como frase: «…ficou pronto, te mando» é o recado, não o fim dele; «…cidade Belo Horizonte, e salva» é a última ordem. «Envia», «Manda aí», «… Envia.»: é o botão de enviar, que espera 0,28 s e não 2,2
+
+
+def ditado(texto):
+    """Ela está ditando um texto dela («cria um lembrete…», «anota aí…», «escreve no chat…»)? Entre um item e outro ela pensa, e o silêncio passa de um segundo e meio: a frase só fecha
+    quando ela acaba de verdade. Fechar na primeira pausa partia o lembrete em seis ordens soltas (20/12/2026: «pão de queijo» virou texto, «abacaxi» virou Ctrl+A)."""
+    return bool(SEGUIDA.search(liso(texto))) or any(_dita(x) for *_, x in partes(texto))
+
+
+def _dita(x):
+    """Esta parte da frase leva um texto dela, ou ainda vai levar? Errar para «sim» custa 2 s; errar para «não» parte o recado, e cada pedaço vira uma ordem."""
+    p = _pal(_limpa(x)); v = {"falar": "fala", "dizer": "diz"}.get(p[0], p[0]) if p else ""; f = " ".join([v, *p[1:]]); t = _limpa(x).strip()
+    if v in PURAS or FICHA.fullmatch(v):
+        return not MANDA_LA.fullmatch(f)
+    if v in ("fala", "fale", "diz", "diga"):                    # a alguém («fala pra Ana…»), ou as palavras dela («fala no grupo que…», «fala assim: …»). «Me diz para onde vai», «diz que horas são» e «fala o que está escrito»: quem fala é ele
+        return "me" not in _pal(x)[:-len(p)] and not OUVE.match(f) and bool(DITA_A.match(f + " ") or re.search(r":|\bassim\b|(?<!\bo )\bque\b", t))
+    if MONTA.match(v) and v.startswith("cri"):
+        return not CRIA_JA.fullmatch(f)
+    if v in COMPOE or MONTA.match(v):
+        return not ACABADA.search(f) and bool(CONTEUDO.search(t) or ITENS.match(t) or re.search(r"\bque\b", t) and not RELATIVA.match(f) or v.startswith("marc") and QUANDO.search(f))
+    return bool(FAZ.match(f))
+
+
+def fechou(texto):
+    """Ela disse que acabou de ditar («…e por aí vai», «pronto», «pode escrever»)? Então não precisa esperar o silêncio comprido."""
+    return bool(FECHOU.search(liso(texto)))
 
 
 def preparo(texto):
