@@ -235,14 +235,24 @@ public class Piloto extends AccessibilityService {
     void copiar(String t) { getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Rasante", t)); }
 
     /** As teclas que fazem sentido num celular. Devolve vazio, ou por que não deu. */
+    /** O «play» do tocador que ela disse, pelo botão de mídia dele: a música volta sem abrir nada na frente dela. Só vale se o som começou mesmo; senão quem pediu abre o aplicativo e toca no botão. */
+    private String tocaMusica(String pacote, AudioManager som) throws InterruptedException {
+        if (!pacote.matches("[a-z0-9_.]{3,80}")) return "tocador desconhecido"; if (som.isMusicActive()) return "";
+        long q = SystemClock.uptimeMillis(); for (int a : new int[]{android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP}) sendOrderedBroadcast(new Intent(Intent.ACTION_MEDIA_BUTTON).setPackage(pacote).addFlags(Intent.FLAG_RECEIVER_FOREGROUND).putExtra(Intent.EXTRA_KEY_EVENT, new android.view.KeyEvent(q, q, a, android.view.KeyEvent.KEYCODE_MEDIA_PLAY, 0)), null);
+        while (!som.isMusicActive() && SystemClock.uptimeMillis() - q < 2500) Thread.sleep(50);
+        return som.isMusicActive() ? "" : "não começou a tocar";
+    }
+
     String tecla(String nome) throws InterruptedException {
         String t = nome.toLowerCase(Locale.ROOT).replace(" ", ""); AccessibilityNodeInfo c = campo(); if (c != null && c.isPassword() && (t.startsWith("ctrl") || t.equals("backspace") || t.equals("apagar") || t.equals("delete"))) return "é um campo de senha"; AudioManager som = getSystemService(AudioManager.class); Rect r = getSystemService(WindowManager.class).getMaximumWindowMetrics().getBounds();
+        if (t.startsWith("tocar")) return tocaMusica(t.substring(5), som);
         switch (t) {
             case "voltar": case "back": case "alt+left": case "esc": case "escape": return performGlobalAction(GLOBAL_ACTION_BACK) ? "" : "não voltou";
             case "inicio": case "início": case "home": case "win+d": return performGlobalAction(GLOBAL_ACTION_HOME) ? "" : "não foi";
             case "recentes": case "alt+tab": return performGlobalAction(GLOBAL_ACTION_RECENTS) ? "" : "não foi";
             case "notificacoes": case "notificações": return performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS) ? "" : "não foi";
             case "ajustesrapidos": return performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS) ? "" : "não foi";
+            case "bluetoothligado": return android.provider.Settings.Global.getInt(getContentResolver(), "bluetooth_on", 0) == 0 ? "está desligado" : "";
             case "bloquear": case "win+l": return performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) ? "" : "não foi";
             case "enter": case "return":
                 c = campo(); if (c == null) return "não há campo de texto em foco";

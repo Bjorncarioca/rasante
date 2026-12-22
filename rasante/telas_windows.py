@@ -1085,15 +1085,37 @@ class TelaWindows:
             self._lendo[1].join(.8); desde = min(desde, self._lendo[0])      # acabou de ser lida: é a de agora
         return serve()
 
-    def numerar(self, desde=0.0):
+    def numerar(self, desde=0.0, manter=False):
         """A lista numerada do que se clica na janela da frente, para a IA: «#12 botão «Rotas» 1180 40 80 30», com o retângulo na escala da foto. A leitura tem de ser de depois de `desde`
-        (a última ação); senão lê de novo, aqui, até 0,8 s. Guarda cada número com o lugar dele na tela, para conferir antes de clicar. '' = não há o que numerar."""
+        (a última ação); senão lê de novo, aqui, até 0,8 s. Guarda cada número com o lugar dele na tela, para conferir antes de clicar. '' = não há o que numerar.
+        `manter`: quem já tinha número fica com ele, e só o que é novo ganha outro; é o que deixa mandar à IA só o que mudou."""
         if not self.reler(desde):
             self._botoes = {}; return ""
         n = self._nomes
         m = self._monitor(); self._adotar(m)
         itens = sorted((x for x in n[2] if m[0] <= x[1] + x[3] / 2 < m[2] and m[1] <= x[2] + x[4] / 2 < m[3]), key=lambda x: (round(x[2] / 8), x[1]))[:self.MAX_BOTOES]
-        self._botoes, self._botoes_de = dict(enumerate(itens, 1)), n[0]
+        self._itens = itens; self._botoes, self._botoes_de = self._mesmos_numeros(itens) if manter and self._botoes else dict(enumerate(itens, 1)), n[0]
+        return self._lista_escrita()
+
+    _itens = ()
+
+    def renumerar(self):
+        """A mesma leitura, contada do 1 outra vez: a lista vai inteira."""
+        self._botoes = dict(enumerate(self._itens, 1)); return self._lista_escrita()
+
+    def _mesmos_numeros(self, itens):
+        """O item com o mesmo nome e papel, o mais perto de onde estava, fica com o número que tinha."""
+        papel, eram, com, novos = lambda b: b[5] if len(b) > 5 else "", {}, {}, []
+        for i, b in self._botoes.items():
+            eram.setdefault((b[0], papel(b)), []).append((i, b))
+        for x in itens:
+            if c := eram.get((x[0], papel(x))):
+                perto = min(c, key=lambda e: abs(e[1][1] - x[1]) + abs(e[1][2] - x[2])); c.remove(perto); com[perto[0]] = x
+            else:
+                novos.append(x)
+        return dict(sorted({**com, **dict(enumerate(novos, max(self._botoes) + 1))}.items()))
+
+    def _lista_escrita(self):
         return "\n".join(f"#{i} {PAPEIS.get(x[5] if len(x) > 5 else '', 'item')} «{nome(x[0], 60)}» " + " ".join(map(str, self._na_foto(x[:5])[1:])) for i, x in self._botoes.items())
 
     sem_mouse = True                                          # «Trabalhar sem mexer no meu mouse» (painel, ligado de fábrica)

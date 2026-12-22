@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       endereco: { description: 'a pasta publicada, sem a barra do fim', required: true }
+      de_versao: { description: 'prova também a atualização sozinha, a partir desta versão (ex.: 1.3.0); vazio não prova', default: '' }
 permissions: { contents: read }
 jobs:
   instalar:
@@ -22,6 +23,10 @@ jobs:
         run: |
           pkill -f Rasante.app || true; mkdir -p "$RUNNER_TEMP/pw" fotos && cd "$RUNNER_TEMP/pw" && npm init -y >/dev/null && npm i --silent --ignore-scripts playwright-core@1.58.2 && cd "$GITHUB_WORKSPACE"
           PLAYWRIGHT="$RUNNER_TEMP/pw/node_modules/playwright-core" node provas/instalado_mac.cjs /Applications/Rasante.app/Contents/MacOS/Rasante fotos
+      - name: atualiza sozinho, do GitHub, e reinicia na versão nova
+        if: inputs.de_versao != ''
+        env: { DE_VERSAO: '${{ inputs.de_versao }}' }
+        run: PLAYWRIGHT="$RUNNER_TEMP/pw/node_modules/playwright-core" node provas/atualiza_mac.cjs "$DE_VERSAO" "$PWD/fotos"
       - uses: actions/upload-artifact@v5
         if: always()
         with: { name: 'inst-${{ matrix.maquina }}', path: fotos, if-no-files-found: ignore, retention-days: 2 }

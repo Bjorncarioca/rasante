@@ -788,7 +788,7 @@ class Novidades(unittest.TestCase):
         t_ = Falso("Baixar"); chega = [[], ["b.pdf"]]; t_.baixados = lambda: chega.pop(0) if chega else []; t_.fez_efeito = lambda s: False; ia = Ia([{"acao": "clicar", "x": 1, "y": 1, "alvo": "Baixar"}, {"acao": "pronto", "diz": "Baixei."}]); self.rodar(ia, ["baixa"], t_); self.assertEqual(len(ia.ouviu), 1, "a tela igual não quer dizer que falhou")
 
     def test_a_conversa_troca_no_meio_so_quando_enche(self):
-        for pedidos, letras, cheia, quer in ((30, 0, True, False), (30, 0, False, True), (45, 0, True, True), (10, 250000, True, True), (10, 0, True, False)): c = CerebroDuplo.__new__(CerebroDuplo); c.c = types.SimpleNamespace(pedidos=pedidos, letras=letras, vivo=lambda: True, agora=None); c.r, c.doente, c._trocando, c._nova = c.c, False, None, lambda: (1, 2); c.renovar(cheia); self.assertEqual(c._trocando is not None, quer, (pedidos, letras, cheia))
+        for pedidos, letras, cheia, quer in ((29, 0, True, False), (12, 0, False, True), (11, 0, False, False), (30, 0, True, True), (10, 120000, True, True), (10, 0, True, False)): c = CerebroDuplo.__new__(CerebroDuplo); c.c = types.SimpleNamespace(pedidos=pedidos, letras=letras, vivo=lambda: True, agora=None); c.r, c.doente, c._trocando, c._nova = c.c, False, None, lambda: (1, 2); c.renovar(cheia); self.assertEqual(c._trocando is not None, quer, (pedidos, letras, cheia))
 
     def test_minimizar_pela_voz(self):
         t_ = Falso(); t_.minimizar = lambda: t_.feito.append("minimizou"); self.rodar(Ia(), ["minimiza"], t_, reflexo=lambda f, fim: ([{"especial": "minimizar", "nome": "minimizar"}], "")); self.assertEqual(t_.feito, ["minimizou"])
@@ -816,6 +816,48 @@ class Novidades(unittest.TestCase):
 
     def test_a_primeira_acao_e_rapida_e_as_outras_deslizam(self):
         tela = Falso("Cadastros"); ritmo = []; tela.clicar = lambda x, y, v=1: ritmo.append(tela.calma); self.rodar(Ia([{"acao": "clicar", "x": 1, "y": 2, "alvo": "Cadastros"}], [{"acao": "clicar", "x": 1, "y": 2, "alvo": "Cadastros"}]), ["cadastra o cliente"], tela); self.assertEqual(ritmo, [False, True])
+
+
+from rasante import travas
+
+
+class PesoDaPergunta(unittest.TestCase):
+    """21/12/2026: cada pergunta à IA levava 48 mil tokens; a lista de botões, inteira a cada passo, pesava o dobro da foto."""
+    LISTA = "\n".join(f"#{i} botão «Item {i}» {i * 10} 40 80 30" for i in range(1, 41))
+
+    def test_so_o_que_mudou(self):
+        l = self.LISTA.split("\n"); d = voo_m.diferenca(self.LISTA, "\n".join([*l[:2], *l[5:9], *l[10:], "#41 link «Novo pedido» 5 6 70 20"]))
+        self.assertIn("#3 a #5, #10", d); self.assertIn("#41 link «Novo pedido» 5 6 70 20", d); self.assertNotIn("«Item 1»", d); self.assertLess(len(d), .4 * len(self.LISTA))
+
+    def test_andou_pouco_e_o_mesmo_lugar_andou_muito_vai(self):
+        for dx, vai in ((7, False), (8, True), (-300, True)): self.assertEqual("«Item 3»" in voo_m.diferenca(self.LISTA, self.LISTA.replace("«Item 3» 30 40", f"«Item 3» {30 + dx} 40")), vai, dx)
+        self.assertIn("«Outro»", voo_m.diferenca(self.LISTA, self.LISTA.replace("«Item 3»", "«Outro»")), "o número é o mesmo, o nome não: tem de ir")
+
+    def test_mudou_quase_tudo_vai_a_lista_inteira(self):
+        self.assertIsNone(voo_m.diferenca(self.LISTA, self.LISTA.replace("Item", "Coisa"))); self.assertIsNone(voo_m.diferenca("", self.LISTA)); self.assertIsNone(voo_m.diferenca(self.LISTA, self.LISTA + "\nlinha torta"), "lista que não se entende vai inteira")
+
+    def test_a_historia_antiga_vai_encurtada(self):
+        from rasante.memoria import Memoria
+        m = Memoria()
+        for i in range(12): m.fechar(f"pedido {i} " + "x" * 500, "feito. " + "y" * 250)
+        s = m.texto(True); self.assertLess(len(s), 7200); self.assertTrue(all(f"pedido {i} " in s for i in range(12))); self.assertEqual(s.count("x" * 500), 5, "os cinco últimos, inteiros")
+
+
+class ComQuem(unittest.TestCase):
+    """Conversa de verdade de 21/12/2026: ela conta a alguém o que costuma pedir, ou diz que não era com ele."""
+
+    def test_contando(self):
+        for f in ("Eu falo, ó, busca lá no WhatsApp o endereço que a minha mulher me mandou.", "Eu falo para ele colocar o Maps para a rua tal", "Eu já chamo ele, o Razante, é o mesmo comando do computador.", "E aí eu peço pra ele abrir o mapa", "Eu falo assim: abre o Maps"): self.assertTrue(travas.contando(f), f)
+        for f in ("Eu falei para abrir o Chrome", "Eu falei, ó, abre o Chrome", "Eu falo pra você abrir o Chrome", "Eu quero que ele abra o Chrome", "Eu falo inglês, traduz isso", "Eu peço o endereço de novo", "Eu peço para o Marcelo mandar", "Abre o Maps", "Eu chamo a Larissa no WhatsApp"): self.assertFalse(travas.contando(f), f)
+        for f in ("Eu peço essa marmita toda sexta, repete o pedido", "Eu falo o seguinte, abre o Gmail", "Eu falo lá no grupo que vou atrasar, manda isso"): self.assertFalse(travas.contando(f), f)
+
+    def test_o_programa_mandou_falar_com_ela(self):
+        for f in ("Diga em voz alta, numa frase: Castro, o Gov.br pediu as imagens. Faça só isso e eu continuo.", "Em voz alta, avise que terminei", "Avise a pessoa que o relatório saiu", "Pergunte ao dono se pode marcar", "Diga para ela que acabou"): self.assertTrue(travas.manda_falar_com_ela(f), f)
+        for f in ("me diz quanto vendeu na semana 2", "abre o YouTube e me avisa", "diga ao Marcelo que chego em 10 minutos", "clica em Ler em voz alta", "fala com ele no WhatsApp", "responde o Marcelo"): self.assertFalse(travas.manda_falar_com_ela(f), f)
+
+    def test_dispensou(self):
+        for f in ("Rasante, eu não falei com você, não, perdão.", "Rasante, não é com você", "Rasante, não tô falando contigo", "Rasante, não era pra você"): self.assertTrue(travas.dispensou(f), f)
+        for f in ("eu não falei com você", "Rasante, eu não falei com a Larissa", "Rasante, não foi isso", "Rasante, não fecha", "Rasante, eu não disse para você fechar", "Rasante, abre o Maps"): self.assertFalse(travas.dispensou(f), f)
 
 
 if __name__ == "__main__":

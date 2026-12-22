@@ -151,6 +151,7 @@ class Aparelho:
         self.manda(tipo="ola", tela=[1080, 2340], denso=2.8, apps=APPS, android=36, **{k: v for k, v in ola.items() if v is not None}); self.mostra(); threading.Thread(target=self._ouve, daemon=True).start()
 
     parada = False                                            # a tela não muda sozinha: quem espera espera de verdade
+    cena = None                                               # `cena(aparelho, pedido)`: muda a tela conforme o que se fez; o texto que devolver é o erro
 
     def manda(self, **m): self.ws.send(json.dumps(m))
     def mostra(self): self.manda(tipo="arvore", n=self.n, pacote=self.pacote, titulo="", nos=self.nos)
@@ -162,13 +163,14 @@ class Aparelho:
                 if "id" not in m: continue
                 if q in ("tocar", "digitar", "tecla", "abrir", "rolar"): self.n += 1
                 if q == "tocar" and self.depois: self.nos = self.depois
+                erro = self.cena(self, m) if self.cena else None
                 if self.escreve and q in ("digitar", "tecla"):      # um campo que guarda o que se escreve
                     if m.get("tecla") == "Ctrl+A": self.tudo = True
                     else: velho = "" if self.tudo else next((n["v"] for n in self.nos if n.get("f")), ""); self.tudo = False; self.nos = [{**n, "v": velho + m["texto"] if q == "digitar" else ""} if n.get("f") else n for n in self.nos]
                 if q in ("foto", "arvore"): self.mostra()
                 if q == "foto" and q not in self.erros: self.ws.send(struct.pack(">I", m["id"]) + foto())
                 if q == "mudou" and self.parada: time.sleep(m["espera"] / 1000)
-                self.manda(id=m["id"], n=self.n if q == "foto" else self.n - 1, **({"erro": self.erros[q]} if q in self.erros else {}), **({"sim": not self.parada} if q == "mudou" else {}))
+                self.manda(id=m["id"], n=self.n if q == "foto" else self.n - 1, **({"erro": erro or self.erros[q]} if erro or q in self.erros else {}), **({"sim": not self.parada} if q == "mudou" else {}))
         except Exception:
             pass
         self.fechou.set()
@@ -385,8 +387,102 @@ class Inteiro(unittest.TestCase):
 
     def test_aberto_so_para_o_pedido_de_fora_fecha_sozinho(self):
         velho = c.MotorCelular.SOZINHO; c.MotorCelular.SOZINHO = .8; self.addCleanup(setattr, c.MotorCelular, "SOZINHO", velho); senha = self.parear()["senha"]; self.pede("abre a calculadora"); a = Aparelho(self.porta, senha, acordado=True); a.ate(lambda m: m["tipo"] == "abrir"); a.ate(lambda m: m["tipo"] == "fechar", 5); a.ws.close(); time.sleep(.3)
-        self.pede("abre a calculadora"); a = Aparelho(self.porta, senha, acordado=True); a.ate(lambda m: m["tipo"] == "abrir"); a.manda(tipo="fala", texto="abre o Maps"); a.ate(lambda m: len(a.feitos("abrir")) == 2); time.sleep(1.2); self.assertEqual(a.feitos("fechar"), []); a.ws.close(); time.sleep(.3)      # ela começou a usar: fica
+        self.pede("abre a calculadora"); a = Aparelho(self.porta, senha, acordado=True); a.ate(lambda m: m["tipo"] == "abrir"); a.manda(tipo="fala", texto="Rasante, abre o Maps"); a.ate(lambda m: len(a.feitos("abrir")) == 2); time.sleep(1.2); self.assertEqual(a.feitos("fechar"), []); a.ws.close(); time.sleep(.3)      # ela começou a usar: fica
         self.pede("abre a calculadora"); a = Aparelho(self.porta, senha); a.ate(lambda m: m["tipo"] == "abrir"); time.sleep(1.2); self.assertEqual(a.feitos("fechar"), []); a.ws.close()      # foi ela que abriu: fica
+
+    def test_aberto_pelo_assistente_a_conversa_por_perto_nao_e_com_ele(self):
+        velho = c.MotorCelular.SOZINHO; c.MotorCelular.SOZINHO = 1.5; self.addCleanup(setattr, c.MotorCelular, "SOZINHO", velho); senha = self.parear()["senha"]; self.pede("abre a calculadora"); a = Aparelho(self.porta, senha, acordado=True); a.ate(lambda m: m["tipo"] == "abrir")
+        a.manda(tipo="fala", texto="abre o Maps e me diz se está longe"); a.ate(lambda m: m["tipo"] == "fechar"); self.assertEqual(len(a.feitos("abrir")), 1, "a frase dita a outra pessoa não abre nada, e não o deixa aberto"); a.ws.close()
+
+    # ── rota, música e Bluetooth sem IA (21/12/2026) ──
+    def direto(self, fala, cena=None, codigo=22, apps=("Spotify", "com.spotify.music"), **k):
+        velho = dict(APPS); self.addCleanup(lambda: (APPS.clear(), APPS.update(velho))); APPS[apps[0]] = apps[1]; a = self.liga(codigo=codigo, **k); a.cena = cena; a.manda(tipo="fala", texto=fala); a.ate(lambda m: m.get("estado") == "pronto", 14); return a
+    acoes = staticmethod(lambda a: [m.get("tecla") or m.get("o_que") or "toque" for m in a.feitos("tecla", "abrir", "tocar") if m.get("tecla") != "BluetoothLigado"])
+
+    def test_rota_sai_sem_ia(self):
+        a = self.direto("me leva para a Rua Ramalho Ortigão, 330"); self.assertEqual(self.acoes(a), ["https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=Rua%20Ramalho%20Ortig%C3%A3o%2C%20330&dir_action=navigate"]); self.assertEqual(Ia.perguntas, [])
+
+    def test_musica_pelo_botao_de_midia_do_tocador(self):
+        a = self.direto("coloca uma música no spotify"); self.assertEqual(self.acoes(a), ["Tocar com.spotify.music"], "nada abre na frente dela"); self.assertEqual(Ia.perguntas, [])
+
+    def test_tocador_que_nao_obedece_abre_e_toca_no_play(self):
+        def cena(a, m):
+            if m["tipo"] == "tecla": return "não começou a tocar"
+            if m["tipo"] == "abrir": a.nos = [no("Início", 0, 2200, 300, 100, c=1), no("Play", 900, 2000, 120, 120, c=1)]
+        a = self.direto("coloca uma música no spotify", cena); self.assertEqual(self.acoes(a), ["Tocar com.spotify.music", "com.spotify.music", "toque"]); t = a.feitos("tocar")[0]; self.assertAlmostEqual(t["x"], 960, delta=3); self.assertEqual(Ia.perguntas, [])
+
+    def test_aplicativo_antigo_nao_recebe_tecla_que_nao_conhece(self):
+        cena = lambda a, m: a.nos.append(no("Pausar", 900, 2000, 120, 120, c=1)) if m["tipo"] == "abrir" else None
+        a = self.direto("coloca uma música no spotify", cena, codigo=21); self.assertEqual(self.acoes(a), ["com.spotify.music"], "já estava tocando: não aperta, que pausaria")
+
+    def carro(self, no_carro="Uconnect", ligado=True, conectado=False):
+        fora = [no("WhatsApp", 0, 0, 300, 100)]; painel = lambda s: [no(f"{no_carro} {s}".strip(), 60, 900, 900, 120, c=1), no("Fone JBL", 60, 1040, 900, 120, c=1), no("Concluído", 700, 2000, 300, 100, c=1)]; e = {"on": ligado}
+
+        def cena(a, m):
+            y = m.get("y", 0)
+            if m.get("tecla") == "BluetoothLigado": return None if e["on"] else "está desligado"
+            if m.get("tecla") == "AjustesRapidos": a.pacote, a.nos = "com.android.systemui", [no("Wi-Fi", 60, 300, 400, 120, c=1), no("Bluetooth", 560, 300, 400, 120, c=1)]
+            elif m["tipo"] == "tocar" and y < 500: a.nos = painel("Conectado" if conectado else "") if e["on"] else [no("Usar o Bluetooth", 60, 700, 500, 80, d=1), no("Usar o Bluetooth", 800, 700, 160, 80, c=1), no("Concluído", 700, 2000, 300, 100, c=1)]
+            elif m["tipo"] == "tocar" and 600 < y < 800: e["on"] = True; a.nos = painel("")
+            elif m["tipo"] == "tocar" and 880 < y < 1030: a.nos = painel("Conectado para áudio")
+            elif m.get("tecla") == "Voltar": a.pacote, a.nos = "com.whatsapp", fora
+        return cena
+
+    def test_bluetooth_no_carro_sem_ia(self):
+        a = self.direto("Ligue o Bluetooth para mim e conecte no Connect", self.carro()); self.assertEqual(self.acoes(a), ["AjustesRapidos", "toque", "toque", "toque", "Voltar"]); self.assertEqual([round(t["y"], -2) for t in a.feitos("tocar")], [400, 1000, 2000]); self.assertEqual(Ia.perguntas, []); self.assertEqual(a.pacote, "com.whatsapp", "ela volta para onde estava")
+
+    def test_bluetooth_desligado_liga_na_chave_e_conecta(self):
+        a = self.direto("liga o Bluetooth no Uconnect", self.carro(ligado=False)); self.assertEqual([round(t["x"], -1) for t in a.feitos("tocar")][1], 880, "na chave, e não no nome dela"); self.assertEqual(len(a.feitos("tocar")), 4); self.assertEqual(Ia.perguntas, [])
+
+    def test_aparelho_ja_conectado_nao_se_toca(self):
+        a = self.direto("liga o Bluetooth no Uconnect", self.carro(conectado=True)); self.assertEqual([round(t["y"], -2) for t in a.feitos("tocar")], [400, 2000], "tocar de novo desconectaria"); self.assertEqual(Ia.perguntas, [])
+
+    def test_bluetooth_ja_ligado_nao_mexe_na_tela(self):
+        a = self.direto("liga o Bluetooth", self.carro()); self.assertEqual(self.acoes(a), []); self.assertEqual(Ia.perguntas, [])
+
+    def test_aparelho_que_nao_esta_na_lista_a_ia_continua_dali(self):
+        Ia.roteiro = [[{"acao": "pronto", "diz": "Só há outros aparelhos."}]]; a = self.direto("liga o Bluetooth no Uconnect", self.carro("Caixa da sala")); self.assertEqual(len(Ia.perguntas), 1); self.assertIn("não achei «uconnect» na lista", Ia.perguntas[0]); self.assertEqual(len(a.feitos("tocar")), 1, "não toca em outro aparelho")
+
+    def test_os_tres_na_mesma_frase(self):
+        a = self.direto("coloca o Maps para o Mineirão, liga o Bluetooth no Uconnect e ativa a música", self.carro()); q = self.acoes(a); self.assertEqual((q[0], q[-2]), ("AjustesRapidos", "Tocar com.spotify.music")); self.assertIn("dir_action=navigate", q[-1]); self.assertEqual(Ia.perguntas, [])
+
+    def test_o_que_vem_emendado_no_para_da_sala_nao_e_pedido(self):
+        solta, vistos, velho = threading.Event(), [], Ia.decidir
+
+        def demora(s, foto, texto, **k): vistos.append(texto); solta.wait(5) if len(vistos) == 1 else None; return velho(s, foto, texto, **k)
+        Ia.decidir = demora; self.addCleanup(setattr, Ia, "decidir", velho); a = self.liga(codigo=22, acordado=True)
+        threading.Thread(target=lambda: self.gestao("pedir/Corvo/" + base64.urlsafe_b64encode("clica em Segurança no menu".encode()).decode()), daemon=True).start()
+        fim = time.time() + 6
+        while not vistos and time.time() < fim: time.sleep(.02)
+        a.manda(tipo="fala", texto="calma, abre o Gmail"); time.sleep(.3); solta.set(); time.sleep(1.2); self.assertEqual([m["o_que"] for m in a.feitos("abrir")], [])
+
+    def test_painel_que_demora_nao_toca_nos_outros_ajustes(self):
+        def demora(base, ajuste):
+            def cena(a, m):
+                if m.get("tecla") == "AjustesRapidos": a.pacote, a.nos = "com.android.systemui", [*ajuste, no("Bluetooth", 560, 300, 400, 120, c=1)]; return
+                if m["tipo"] == "tocar" and m["y"] < 700 and m["x"] > 500: threading.Timer(.6, lambda: base(a, m)).start(); return      # o painel abre com atraso
+                return base(a, m)
+            return cena
+        a = self.direto("liga o Bluetooth no Uconnect", demora(self.carro(ligado=False), [no("Wi-Fi", 60, 300, 400, 120, c=1), no("Desativado", 90, 380, 200, 40, d=1)]))      # o Bluetooth desligado, e o «Desativado» é o do Wi-Fi
+        self.assertEqual([round(t["x"], -1) for t in a.feitos("tocar")][:2], [760, 880], "o ladrilho dele e a chave dele"); self.assertEqual(len(a.feitos("tocar")), 4); a.ws.close()
+        a = self.direto("liga o Bluetooth no som", demora(self.carro("Som"), [no("Som", 60, 500, 400, 120, c=1)]))      # o aparelho se chama como um ladrilho
+        self.assertEqual([round(t["y"], -2) for t in a.feitos("tocar")], [400, 1000, 2000])
+
+    def test_bluetooth_ligado_um_desativado_do_painel_nao_e_a_chave(self):
+        base = self.carro()
+
+        def cena(a, m):
+            if m["tipo"] == "tocar" and m["y"] < 500:      # o painel abre com um «Desativado» de outra coisa, e a lista dos aparelhos ainda vazia
+                a.nos = [no("Compartilhar áudio", 60, 700, 500, 80, c=1), no("Desativado", 60, 780, 300, 40, d=1), no("Concluído", 700, 2000, 300, 100, c=1)]; threading.Timer(.5, lambda: base(a, m)).start(); return
+            return base(a, m)
+        a = self.direto("liga o Bluetooth no Uconnect", cena); self.assertEqual([round(t["y"], -2) for t in a.feitos("tocar")], [400, 1000, 2000])
+
+    def test_no_story_a_musica_e_a_da_tela(self):
+        t = type("T", (), {"arvore": {"pacote": "com.instagram.android"}, "larg": 1080, "alt": 2340, "k": 1})(); apps = c.Aplicativos({"Spotify": "com.spotify.music"}); direta = lambda f: [a for a in c.ler(f, apps, False, lambda *x: None, t)[0] if isinstance(a.get("abrir"), c.direto.Direto)]
+        self.assertEqual(direta("coloca uma música"), []); self.assertEqual(len(direta("coloca uma música no spotify")), 1)
+
+    def test_a_ia_nao_manda_um_direto(self):
+        Ia.roteiro = [[{"acao": "abrir", "o_que": "rasante:tocar?app=com.spotify.music"}]]; a = self.direto("vê o que tem aqui"); self.assertEqual(self.acoes(a), [])
 
     def test_pedido_de_fora_nao_atropela_o_dela(self):
         solta = threading.Event(); velho = Ia.decidir

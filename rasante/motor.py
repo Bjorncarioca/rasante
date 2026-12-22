@@ -1,7 +1,7 @@
 """O motor: liga o ouvido, a tela, a IA e a camada que se vê. A casca (Electron) abre este programa e fala com ele por uma porta desta máquina (`canal.py`).   python -m rasante.motor"""
 import base64, ctypes, json, os, queue, re, sys, threading, time, traceback
 from pathlib import Path
-from . import abertos, aprender, cofre, comandos, confere, convivio, fala, fluxos, idioma, penas, provedores, reflexos, travas, vocabulario, voo as voo_
+from . import abertos, aprender, cofre, comandos, confere, convivio, fala, fluxos, idioma, oracoes, penas, provedores, reflexos, travas, vocabulario, voo as voo_
 from .caderno import Diario, Habitos, _gravar, _ler
 from .canal import Canal
 from .pressa import Pressa
@@ -540,6 +540,9 @@ class Motor:
             if self._no_meio():
                 self.guardado = texto; return
             self.boca.dizer(texto)
+            fora = self._pedido_de_fora()                      # falou com ela: a resposta não precisa começar com o nome. Com pedido de outro programa, só se ele mandou falar com ela: senão a sala entrava
+            if not fora or travas.manda_falar_com_ela(fora.texto):
+                self._ate = time.time() + len(texto) / 14 + self.RESPONDE
 
     guardado = ""                                             # o que ele ia dizer em voz alta com ela no meio da frase: sai quando ela acabar
     _no_meio = lambda self: bool(getattr(getattr(self, "ouvido", None), "no_meio", bool)())
@@ -746,6 +749,10 @@ class Motor:
 
     # ── o que o voo conta ──
     def _avisar(self, q, d):
+        if q in ("ignorou", "ignorou_fala"):
+            self._foi_com_outro()
+        elif q in ("diz", "pergunta", "pergunta_aberta", "rascunho") and not self._pedido_de_fora():      # acabou um pedido dela: o próximo pode vir sem o nome
+            self.alheias, self._ate = 0, max(self._ate, time.time() + self.RESPONDE)
         self._contar(q, d); self._do_mcp(q, d)
         if self.diario.aberto and "fim" in self.diario.aberto and "onde" not in self.diario.aberto:      # o nome do lugar custa uma olhada na janela: só depois de ela já ter a resposta
             self.diario.marcar(onde=self._lugar())
@@ -1042,7 +1049,9 @@ class Motor:
     def _ouviu(self, texto, fim):
         if self.segredo and not (fim and travas.mandou_sair(texto)):      # «Rasante, parar» vale sempre
             self.canal.enviar("legenda", texto="•" * min(14, max(3, len(texto))), fim=fim); return
-        self.canal.enviar("legenda", texto=texto, fim=fim); self.so_de_fora = self.so_de_fora and not fim
+        if self._so_pelo_nome() and travas.chamou(texto) is None and travas.parada(texto) is None:      # conversa da sala: nem aparece na etiqueta. Quem decide se a frase é com ele é o `_comigo`
+            return
+        self.canal.enviar("legenda", texto=texto, fim=fim)
         if fim and travas.mandou_sair(texto):                  # «Rasante, parar»: larga tudo e vai embora
             self.cancelar.set(); self.aberto.clear(); self.canal.enviar("fechar", texto="Até já. Para voltar, diga «Rasante, ativar»." if self.cfg.get("chamar") else "Até já."); self._dizer("Até já."); return
         if fim and travas.mandou_parar(texto):                 # vale no meio de um clique, de um texto ou da espera pela IA
@@ -1077,13 +1086,69 @@ class Motor:
             except (RuntimeError, OSError) as e:
                 print("ia:", e, file=sys.stderr)
 
+    # ── com quem ela está falando ──
+    RESPONDE, CONVERSA, TREGUA = 20, 4, 25                    # segundos em que a resposta dela não precisa do nome, depois de ele falar em voz alta ou de fazer um pedido dela; quantas falas seguidas com outra pessoa até ele só atender pelo nome; o silêncio que acaba com a conversa
+    _ate, alheias, _alheia, _pede_nome = 0.0, 0, 0.0, False
+
+    def _so_pelo_nome(self):
+        """Agora só vale frase que começa com «Rasante»? Quando a ave abriu para o pedido de OUTRO programa, a conversa da sala não é com ele (21/12/2026: qualquer frase o deixava aberto, ouvindo tudo por meia hora, e a fala entrava no meio do pedido do Claude). E quando
+        ela está claramente conversando com alguém: em seis dias de uso, quatro falas seguidas que não eram com ele nunca foram seguidas de um pedido; com duas, quinze pedidos de verdade se perderiam. Com uma pergunta na tela, ou no meio de um pedido DELA, vale tudo, como sempre."""
+        if not self.so_de_fora and (self.alheias < self.CONVERSA or time.time() - self._alheia >= self.TREGUA):
+            return False
+        v = self.voo; return bool(v) and not (v.confirmar or v.aberta or v.preparando or v.ativo and not self._pedido_de_fora() or self.corrida or self.segredo or time.time() < self._ate)
+
+    def _pedido_de_fora(self):
+        return self.mandado
+
+    def _comigo(self, n):
+        """Das frases que o ouvido entregou, as que são com ele."""
+        certas = []
+        for t, fim in n:
+            if isinstance(t, (oracoes.Emenda, oracoes.Preparo)):      # o resto de uma frase de que já se fez a primeira parte
+                certas.append((t, fim)); continue
+            if travas.dispensou(t):                            # «Rasante, eu não falei com você»: larga o que tiver entendido errado, e daqui em diante só pelo nome
+                self.alheias, self._alheia, self._ate = self.CONVERSA, time.time(), 0.0; self.diario.barrou("conversa")
+                if self.voo and self.voo.ativo and not self._pedido_de_fora():
+                    self.cancelar.set()
+                continue
+            if travas.chamou(t) is not None:
+                self.so_de_fora, self.alheias = False, 0       # chamou: a ave é dela, como se ela tivesse aberto
+            elif self._so_pelo_nome():
+                if travas.parada(t) is None or not self.voo.ativo:
+                    self._alheia = time.time(); self.diario.barrou("conversa"); continue
+                t = "Para."                                    # mandar parar vale de qualquer um; o que veio emendado, não
+            elif travas.contando(t) and not (self.voo and (self.voo.confirmar or self.voo.aberta)):
+                self._foi_com_outro(); self.diario.barrou("conversa"); continue
+            certas.append((t, fim))
+        return certas
+
+    def _foi_com_outro(self):
+        agora = time.time(); self.alheias = (self.alheias if agora - self._alheia < self.TREGUA else 0) + 1; self._alheia = agora
+
+    def _mostrar_nome(self):
+        """Enquanto ele só atende pelo nome, a etiqueta diz isso: senão parece que não ouviu."""
+        s = bool(self._so_pelo_nome() and not self.mandado and not self.mandados)
+        if s != self._pede_nome:
+            self._pede_nome = s; self.canal.enviar("recado", texto="Diga «Rasante» para me chamar" if s else "", fica=s)
+
+    def _aberta(self):
+        """Há uma frase DELA em andamento? A conversa da sala não segura o pedido de outro programa. Nos primeiros instantes ainda não se sabe o que é: espera."""
+        o = self.ouvido
+        if not o or not o.aberta():
+            return False
+        dito = getattr(o, "parcial", str)(); return not dito or not self._so_pelo_nome() or travas.chamou(dito) is not None or travas.parada(dito) is not None
+
+    def _respiro(self):
+        r = self.ouvido.respiro() if self.ouvido else None
+        return None if r and self._so_pelo_nome() and travas.chamou(r[1]) is None else r
+
     def _falas(self):
-        n = []
+        n = []; self._mostrar_nome()
         if self.guardado and not self._no_meio():
             t, self.guardado = self.guardado, ""; self.boca.dizer(t)
         while not self.digitadas.empty():
             n.append((self.digitadas.get(), True))
-        n += self.ouvido.falas() if self.ouvido else []
+        n += self._comigo(self.ouvido.falas()) if self.ouvido else []
         if (c := self.corrida) and (c := c.dentro or c).esperando and n:      # há uma pergunta do fluxo na tela: o que ela diz é a resposta
             [c.respondeu(t) for t, fim in n if fim]; return []
         if not (self.voo and (self.voo.confirmar or self.voo.aberta)):      # com uma pergunta na tela, o que ela diz é a resposta
@@ -1124,7 +1189,7 @@ class Motor:
         with self._fila_mcp:
             self.mandados.append(p); self.recentes = dict([*self.recentes.items(), (p.id, p)][-40:])
         if not self.aberto.is_set():
-            self.so_de_fora = True; self.canal.enviar("abrir")
+            self.so_de_fora, self.alheias, self._ate = True, 0, 0.0; self.canal.enviar("abrir")
         return p
 
     def pedido_de_mcp(self, qual):
@@ -1155,7 +1220,7 @@ class Motor:
             velhos = [p for p in self.mandados if agora - p.quando > p.VALE]; self.mandados = [p for p in self.mandados if p not in velhos]
         for p in velhos:
             p.vai("não fez", "esperou dez minutos e o Rasante não ficou livre")
-        if not self.mandados or self.mandado or not v or v.ativo or v.confirmar or v.aberta or v.pedido or self.corrida or self.digitando or self.estado[0] not in ("ouvindo", "pronto") or self.ouvido and self.ouvido.aberta():
+        if not self.mandados or self.mandado or not v or v.ativo or v.confirmar or v.aberta or v.pedido or self.corrida or self.digitando or self.estado[0] not in ("ouvindo", "pronto") or self._aberta():
             return []
         with self._fila_mcp:
             p = self.mandado = self.mandados.pop(0)
@@ -1187,7 +1252,7 @@ class Motor:
 
     def _adianta(self):
         """Pode fazer a primeira ordem da frase enquanto ela diz a segunda? Com uma pergunta na tela, num fluxo, num roteiro, no modo professor ou com a caixa de digitar aberta, não: ali a frase inteira é que vale."""
-        v = self.voo; return bool(self.cfg.get("enquanto_fala", True) and v and not (v.confirmar or v.aberta or v.professor or v.missao or self.corrida or self.digitando or self.segredo or self._e_nome()))
+        v = self.voo; return bool(self.cfg.get("enquanto_fala", True) and v and not (v.confirmar or v.aberta or v.professor or v.missao or self.corrida or self.digitando or self.segredo or self._so_pelo_nome() or self._e_nome()))
 
     def _e_nome(self):
         """O que ela disse até aqui pode ser o nome de uma rotina ou de um fluxo («abre a loja e confere os pedidos»)? Então espera: é um pedido só."""
@@ -1279,7 +1344,7 @@ class Motor:
                 if self.so_de_fora and not self.mandado and not self.mandados and not (self.voo and (self.voo.ativo or self.voo.confirmar or self.voo.aberta)) and time.time() - self.ultima > self.SOZINHO:      # abriu só para o pedido de outro programa, e ela não usou: fecha sozinho, e o microfone desliga
                     self.so_de_fora = False; e("fechar", texto=""); return True
                 return self.sair.is_set() or not self.aberto.is_set() or self.tela.parou.is_set() or self.canal.caiu.is_set()
-            v = self.voo = Voo(self.tela, self._ia(), self._falas, self._avisar, parar=acabou, cancelar=self.cancelar, reflexo=lambda f, nav: reflexos.ler(f, self.programas, nav, self.tela.visivel), abrir=self._abrir, falando=lambda: bool(self.ouvido and self.ouvido.aberta()), respiro=lambda: self.ouvido and self.ouvido.respiro(), clique_em=reflexos.clique_em, site=self._site, habitos=self.habitos, quer_ler=reflexos.quer_ler, quer_achar=reflexos.quer_achar)
+            v = self.voo = Voo(self.tela, self._ia(), self._falas, self._avisar, parar=acabou, cancelar=self.cancelar, reflexo=lambda f, nav: reflexos.ler(f, self.programas, nav, self.tela.visivel), abrir=self._abrir, falando=self._aberta, respiro=self._respiro, clique_em=reflexos.clique_em, site=self._site, habitos=self.habitos, quer_ler=reflexos.quer_ler, quer_achar=reflexos.quer_achar)
             v.dizendo = lambda: getattr(self.ouvido, "dizendo", str)(); v.calou = lambda: self.ouvido.calou if self.ouvido and self.ouvido.calou else time.perf_counter(); v.criar = self._criar; v.jogar = self._jogar if sys.platform == "win32" else None; v.ocupada = lambda: self.digitando; v.contas = self._contas; v.senha = self._senha if getattr(self.tela, "sabe_o_foco", True) else None; v.sem_rodeio, v.livre = True, bool(self.cfg.get("autonomia")); v.notas = lambda janela, site: aprender.notas_daqui(self.cfg.get("notas"), janela, site)
             v.voar(lambda: False)
             if self.tela.parou.is_set():

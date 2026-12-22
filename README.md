@@ -122,6 +122,7 @@
 | Windows 10 and 11 | Full | Button names, the focused field, page text and the address bar (UI Automation) | Its home: everything above |
 | macOS 13 or newer | Full | The same, through Accessibility | Asks for Microphone, Screen Recording and Accessibility |
 | Android | Preview | The screen tree from the app | The brain runs on [a server of yours](docs/self-host.md) |
+| iPhone, iOS 17 or newer | Preview | Nothing: iOS lets no app see or touch another one | It listens, answers and opens things in the right place: directions, music, calls, reminders, calendar, a WhatsApp chat with the text ready to send. Not on the App Store: [how to install](docs/iphone.md) |
 | Linux, X11 session | Preview | Only the screenshot and the window titles | Mouse and keys through libX11/libXtst, text through `xdotool`; no Python packages beyond `requisitos.txt`. It asks before Enter in a chat, never types where the window or your request mentions a password, and opens a new tab instead of reusing one. The bird shows in the AI's screenshot, and the Electron shell has not been proven on Linux. [`linux/COMO-INSTALAR.txt`](linux/COMO-INSTALAR.txt) |
 | Linux, Wayland session | Not supported | | Wayland does not let an app capture the screen or move the pointer without the system portal; Rasante says so and does not open |
 

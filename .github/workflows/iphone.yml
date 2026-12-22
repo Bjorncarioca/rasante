@@ -1,0 +1,36 @@
+# Monta o Rasante do iPhone, prova num iPhone simulado e guarda o .ipa sem assinatura (quem assina é quem instala). Só roda quando alguém manda: minuto de Mac conta dez vezes na cota do repositório privado.
+name: iphone
+on:
+  push: { branches: [prova-iphone] }
+  workflow_dispatch:
+    inputs:
+      guardar: { description: 'guardar o .ipa por um dia, para lançar versão', type: boolean, default: false }
+permissions: { contents: read }
+jobs:
+  iphone:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - name: ligar o iPhone simulado
+        run: |
+          xcodebuild -version; ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; l=[(k,x['udid'],x['name']) for k,v in d.items() if 'iOS' in k for x in v if 'iPhone' in x['name']]; l.sort(); print(l[-1][1]); print(l[-1], file=sys.stderr)"); xcrun simctl boot "$ID"; (python3 -m venv ~/v && ~/v/bin/pip install -q -r celular/servidor/requisitos.txt) &
+          wait
+      - name: montar para o simulado
+        run: |
+          cd iphone && xcodebuild -target Rasante -configuration Debug -sdk iphonesimulator ONLY_ACTIVE_ARCH=YES ARCHS=arm64 SYMROOT="$PWD/saida" OBJROOT="$PWD/obj" CODE_SIGN_IDENTITY=- build > ../monta.txt 2>&1 || { grep -E "error:|warning: .*(Rasante|swift)" ../monta.txt | sort -u | head -40; tail -5 ../monta.txt; exit 1; }
+      - name: prova
+        timeout-minutes: 12
+        run: |
+          xcrun simctl bootstatus booted; ~/v/bin/python -X utf8 provas/prova_iphone.py iphone/saida/Debug-iphonesimulator/Rasante.app fotos
+      - name: fotos no registro
+        if: always()
+        run: |
+          for f in fotos/*.jpg; do sips -Z 700 -s formatOptions 45 "$f" --out m.jpg >/dev/null 2>&1; echo "FOTO $(basename "$f" .jpg)"; base64 -i m.jpg | fold -w 4000 | sed 's/^/B64 /'; done
+      - name: montar o .ipa
+        run: |
+          cd iphone && xcodebuild -target Rasante -configuration Release -sdk iphoneos SYMROOT="$PWD/saida" OBJROOT="$PWD/obj" CODE_SIGNING_ALLOWED=NO build > ../ipa.txt 2>&1 || { grep -E "error:" ../ipa.txt | sort -u | head; exit 1; }
+          rm -rf Payload && mkdir Payload && cp -R saida/Release-iphoneos/Rasante.app Payload/ && zip -qr ../Rasante-0.1.0.ipa Payload && ls -la ../Rasante-0.1.0.ipa && shasum -a 256 ../Rasante-0.1.0.ipa
+      - uses: actions/upload-artifact@v5
+        if: inputs.guardar && !github.event.repository.private
+        with: { name: 'rasante-iphone', path: 'Rasante-0.1.0.ipa', compression-level: 0, retention-days: 1 }

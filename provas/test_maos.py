@@ -340,6 +340,48 @@ class Numeros(Base):
         t, u = self.tela(); ia = Ia(self.C("Novo", 30, 10), self.P, self.P); self.voar(t, ia, [["cria um novo"], ["e agora"]]); self.assertIn("#2 botão «Rotas»", ia.ouviu[0]); self.assertNotIn("#2 botão", ia.ouviu[1]); self.assertIn("os mesmos da lista anterior", ia.ouviu[1])
         self.assertEqual(len(ia.ouviu), 3); self.assertIn("#2 botão «Rotas»", ia.ouviu[2], "pedido novo: a lista vai inteira")
 
+    MUITOS = [(f"Item {i}", i % 20 * 60, 100 + i // 20 * 40, 50, 20, "Button", f"i{i}") for i in range(60)]
+
+    def test_da_lista_que_mudou_pouco_vai_so_o_que_mudou(self):
+        t, u = self.tela("Item 5", self.MUITOS); novos = [("Aviso", 10, 10, 60, 20, "Button", "av"), *self.MUITOS[:30], *self.MUITOS[32:]]
+        muda = lambda *a: setattr(t, "_nomes", (1, time.perf_counter() + 60, novos)); ia = Ia(self.C("Item 5", 325, 110), {"acao": "clicar", "n": 61, "alvo": "Aviso"}, self.P); velho = t.clicar; t.clicar = lambda *a, **k: (velho(*a, **k), muda()); t.r = ("Item 5", "1")
+        self.voar(t, ia, [["cria um novo"]]); self.assertIn("#60 botão «Item 59»", ia.ouviu[0]); self.assertIn("menos os que sumiram: #31 a #32", ia.ouviu[1]); self.assertIn("#61 botão «Aviso» 10 10 60 20", ia.ouviu[1]); self.assertNotIn("«Item 7»", ia.ouviu[1])
+        self.assertEqual(t._botoes[61][0], "Aviso"); self.assertEqual(t._botoes[8][0], "Item 7", "quem já tinha número fica com ele")
+
+    def test_mudou_quase_tudo_a_lista_volta_inteira_e_conta_do_um(self):
+        t, u = self.tela("Item 5", self.MUITOS); novos = [(f"Outro {i}", i * 60, 100, 50, 20, "Button", f"o{i}") for i in range(20)]; ia = Ia(self.C("Item 5", 325, 110), self.P); velho = t.clicar; t.clicar = lambda *a, **k: (velho(*a, **k), setattr(t, "_nomes", (1, time.perf_counter() + 60, novos)))
+        self.voar(t, ia, [["cria um novo"]]); self.assertIn("#1 botão «Outro 0»", ia.ouviu[1]); self.assertIn("#20 botão «Outro 19»", ia.ouviu[1]); self.assertNotIn("última lista inteira", ia.ouviu[1])
+
+    def test_dois_itens_com_o_mesmo_nome_ficam_cada_um_com_o_seu_numero(self):
+        t, u = self.tela(nomes=[("Abrir", 0, 100 + 40 * i, 50, 20, "Button", i) for i in range(5)]); t.numerar(); t._nomes = (1, time.perf_counter(), [("Abrir", 0, 100 + 40 * i, 50, 20, "Button", i) for i in (0, 1, 3, 4)]); t.numerar(0.0, True)
+        self.assertEqual({n: b[6] for n, b in t._botoes.items()}, {1: 0, 2: 1, 4: 3, 5: 4}); t.renumerar(); self.assertEqual(list(t._botoes), [1, 2, 3, 4])
+
+    def test_depois_de_varias_diferencas_a_lista_vai_inteira(self):
+        t, u = self.tela(nomes=self.MUITOS); v = Voo(t, Ia(), list); v._foi_cheia = False
+        def pergunta(k): t._nomes = (1, time.perf_counter() + 60, [*self.MUITOS[:59 - k]]); s = v._botoes(0.0); v._lista_cheia, v._so_mudancas = (v._lista, 0) if v._foi_cheia and v._lista != v._lista_mandada else (v._lista_cheia, v._so_mudancas + (v._lista != v._lista_mandada)); v._lista_mandada = v._lista; return "última lista inteira" not in s
+        self.assertEqual([pergunta(k) for k in range(9)], [True] + [False] * v.SO_MUDANCAS + [True, False])
+
+    def poe(self, t, nomes):
+        t._nomes = (1, time.perf_counter() + 60, list(nomes))
+
+    def test_lista_de_pergunta_largada_nao_vira_a_base_sem_o_programa_saber(self):
+        """A tela estava carregando: a IA recebeu a lista curta, a pergunta foi largada e refeita com a tela de volta. A diferença não pode valer sobre a curta."""
+        t, u = self.tela("Item 5", self.MUITOS); velho = t.clicar; t.clicar = lambda *a, **k: (velho(*a, **k), self.poe(t, self.MUITOS[:3])); t.outra_tela = lambda: lambda: self.poe(t, self.MUITOS) or True
+
+        class Larga(Ia):
+            def decidir(s, foto, texto, **k):
+                if len(s.ouviu) != 1: return Ia.decidir(s, foto, texto, **k)
+                s.ouviu.append(texto); time.sleep(.3)
+                if k["largar"](): raise Cancelado
+                return [{"acao": "pronto", "diz": "ok"}]
+        ia = Larga(self.C("Item 5", 325, 110), self.P); self.voar(t, ia, [["cria um novo"]]); self.assertEqual(len(ia.ouviu), 3); self.assertNotIn("«Item 59»", ia.ouviu[1]); self.assertIn("#60 botão «Item 59»", ia.ouviu[2])
+
+    def test_a_lista_de_base_nunca_fica_velha_demais(self):
+        """A IA por HTTP leva só as últimas 12 voltas: depois de muitas telas iguais, a mudança vai com a lista inteira."""
+        t, u = self.tela("Item 5", self.MUITOS); self.poe(t, self.MUITOS); velho = t.clicar; t.clicar = lambda *a, **k: (velho(*a, **k), self.poe(t, [*self.MUITOS[:-1], ("Novo", 5, 5, 20, 20, "Button", "n")]))
+        ia = Ia(*[{"acao": "tecla", "tecla": x} for x in ("Tab", "PageDown", "PageUp") * 5], self.C("Item 5", 325, 110), self.P); self.voar(t, ia, [["arruma"]], segundos=30)
+        self.assertEqual(len(ia.ouviu), 17); self.assertIn("os mesmos da lista anterior", ia.ouviu[14], "a tela ficou igual o tempo todo"); self.assertIn("«Item 0»", ia.ouviu[-1]); self.assertNotIn("última lista inteira", ia.ouviu[-1])
+
     def test_o_item_relido_confere_nome_papel_lugar_e_vida(self):
         ns = types.SimpleNamespace; ro = tw.Rotulos.__new__(tw.Rotulos)
         def item(nome="Salvar", papel="Button", x=100, y=100, l=40, a=20, ativo=True, fora=False, morto=False):

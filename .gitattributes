@@ -3,3 +3,6 @@ celular/gradlew text eol=lf
 *.sh text eol=lf
 mac/** text eol=lf
 linux/** text eol=lf
+iphone/** text=auto eol=lf
+*.png binary
+*.jpg binary

@@ -332,8 +332,8 @@ class CerebroClaude:
 class CerebroDuplo:
     """Duas IAs na mesma foto: a rápida já faz o cursor voar; a cuidadosa confirma. Quando a acessibilidade do Windows confirma que no ponto da rápida está mesmo o que ela disse (`conferir`),
     vale a rápida e ninguém espera. Senão, quem decide é a cuidadosa."""
-    TROCA = 25                                                # a conversa cresce a cada foto: depois disto, abre outra por trás e troca
-    CHEIA = 45, 240_000                                       # no meio de uma tarefa: tantas fotos, ou tantas letras de página (a conversa inteira cabe umas 3 vezes nisso)
+    TROCA = 12                                                # a conversa cresce a cada foto, e vai inteira em toda pergunta: depois disto, entre um pedido e outro, abre outra por trás e troca (com 25, cada pergunta levava 48 mil tokens, 21/12/2026)
+    CHEIA = 30, 120_000                                       # no meio de uma tarefa: tantas fotos, ou tantas letras de página (a conversa inteira cabe umas 3 vezes nisso)
 
     def __init__(self, modelo="claude-sonnet-5-5", rapido="claude-haiku-5-5", sistema=SISTEMA, fabrica=CerebroClaude):
         self._nova = lambda: (fabrica(rapido, sistema=sistema, pequena=True) if rapido else None, fabrica(modelo, sistema=sistema))      # sem a rápida, a cuidadosa decide sozinha

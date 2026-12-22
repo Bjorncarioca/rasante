@@ -396,6 +396,32 @@ def chamou_no_meio(fala):
     p = [m.start() for m in re.finditer(r"\w+", str(fala or ""))]; return any(mandou_ativar(str(fala)[i:]) is not None for i in p)
 
 
+CONTANDO = re.compile(r"(?:(?:e|ai|entao|tipo|olha|dai|por exemplo|porque) )*eu (?:ja |so |sempre )*(?:(?:falo|digo|peco|chamo) (?:o |olha |assim |ai |la |aqui )*(?:(?:para |pra |com )?(?:ele|ela)|(?:para |pra |com )(?:esse|essa)|(?:para |pra |com )?(?:o )?rasante)\b|falo (?:o(?! seguinte)|olha|assim|la(?! n[oa]\b))\b)")
+
+
+def contando(fala):
+    """«Eu falo, ó, busca lá no WhatsApp o endereço…», «eu já chamo ele»: ela conta a alguém o que costuma pedir, não está pedindo (21/12/2026: ele abriu o WhatsApp dela e entrou numa conversa). No passado é correção («eu falei para abrir o Chrome») e vale."""
+    t = " ".join(re.findall(r"[a-z]+", liso(fala))); return bool(CONTANDO.match(t)) and not re.search(r"\b(?:voce|vc|contigo)\b", t)
+
+
+DISPENSA = re.compile(r"(?:(?:ei|opa|desculpa|perdao|nao|ai) )*(?:eu )?(?:nao|nem) (?:(?:e|era|foi|to|tou|estou|tava|estava|falei|disse|chamei) )+(?:(?:falando|pra|para|com|a) )*(?:voce|vc|contigo|voces|ti)\b(?: (?:nao|perdao|desculpa|desculpe|foi mal|ta|viu|obrigado|obrigada|agora|ainda|calma))*")
+
+
+def dispensou(fala):
+    """«Rasante, eu não falei com você, não, perdão»: chamou o nome só para dizer que não é com ele."""
+    r = chamou(fala); return r is not None and bool(DISPENSA.fullmatch(" ".join(re.findall(r"[a-z]+", liso(r)))))
+
+
+# «diga em voz alta…», «avise a pessoa que…»: quem pediu mandou falar COM ela. «Me diz quanto vendeu», «diga ao Marcelo que…» não
+_FALE = r"(?:diga|diz|fale|fala|avise|avisa|pergunte|informe|conte|leia)"
+COM_ELA = re.compile(rf"\b{_FALE}\b[^.:;!?]{{0,40}}\bem voz alta\b|\bem voz alta\W+{_FALE}\b|\b{_FALE}\b (?:(?:(?:a|para|pra) )?(?:ela|ele|a pessoa|o dono|a dona|o usuario|a usuaria)|(?:ao|pro) (?:dono|usuario)|a (?:dona|usuaria))\b")
+
+
+def manda_falar_com_ela(pedido):
+    """O pedido (de outro programa) mandou dizer algo a ela? Então ela pode responder sem o nome (rotina de 21/12/2026: «Diga em voz alta, numa frase: …», e ela: «Pode marcar.»)."""
+    return bool(COM_ELA.search(liso(pedido)))
+
+
 def mandou_sair(fala):
     """«Rasante, parar», «Rasante, desligar»: sai. «Para» sozinho só interrompe o que ele está fazendo."""
     r = chamou(fala); p = re.findall(r"[a-z]+", liso(r or ""))

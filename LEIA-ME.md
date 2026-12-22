@@ -150,6 +150,11 @@ Um aplicativo à parte (`celular/`), com a mesma ave. Ele ouve no próprio apare
 - **Cada aparelho tem a sua senha**, criada por um código que vale uma vez, por dez minutos. Perdeu o celular? Tire o aparelho: a conversa cai na hora.
 - **Atualiza sozinho** pelo Wi-Fi, quando está fechado, com a mesma assinatura (`rasante.apk` e `rasante.json` ao lado da pasta de dados).
 - **Montar:** `RASANTE_MODELOS=…/modelos RASANTE_CHAVE=…/chave.properties ./gradlew assembleRelease` em `celular/` (Java 17 ou mais novo e o SDK 36). **Servidor:** `celular/servidor/instalar.sh`. **Aplicativos de mentira para provar no simulado:** `./gradlew :figurantes:assembleDebug`.
+- **Rota, música e Bluetooth sem IA** (0.9.9): «coloca o Maps para a Rua Tal, 330, liga o Bluetooth no Uconnect e ativa a música» sai de uma vez, com a rota por cima no fim (`rasante/direto.py`). O que depende de olhar («esse endereço que ela mandou») segue com a IA.
+
+## No iPhone (prévia)
+
+Lá nenhum aplicativo vê nem toca a tela dos outros: ele ouve, responde e abre as coisas no lugar certo (rota, música, ligação, lembrete, agenda, a conversa do WhatsApp com o texto pronto). O aplicativo é `iphone/`, em Swift; o motor, `rasante/iphone.py`, sem foto nem lista de botões. Como instalar e o que ele não faz: [docs/iphone.md](docs/iphone.md). Prova no simulado: `.github/workflows/iphone.yml`.
 
 ## Peças
 

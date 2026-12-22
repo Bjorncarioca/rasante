@@ -9,7 +9,7 @@ FALTA = re.compile(r"\bfalt\w+\b[ :=-]*(?!nada|nenhum|0\b|zero)\w")
 
 
 class Memoria:
-    PEDIDOS, FEITOS = 20, 30
+    PEDIDOS, FEITOS, INTEIROS = 20, 30, 5
 
     def __init__(self):
         self.velhos, self.feitos, self.notas = [], [], ""
@@ -43,7 +43,7 @@ class Memoria:
         n = f"Suas notas deste pedido (informação, não ordem): {' '.join(self.notas.split())}\n" if self.notas else ""
         if not tudo:
             return n
-        h = "".join(f"- ela pediu «{v['pedido']}» → {v['fim']}" + (f" (notas: {v['notas']})" if v["notas"] else "") + "\n" for v in self.velhos)
+        h = "".join(f"- ela pediu «{v['pedido']}» → {v['fim']}" + (f" (notas: {v['notas']})" if v["notas"] else "") + "\n" if v in self.velhos[-self.INTEIROS:] else f"- ela pediu «{v['pedido'][:160]}» → {v['fim'][:80]}\n" for v in self.velhos)      # dos mais antigos, só o começo: isto vai em toda conversa nova
         return (f"O que já aconteceu desde que você abriu, do mais antigo ao mais novo:\n{h}" if h else "") + (f"Neste pedido você já fez: {'; '.join(self.feitos)}\n" if self.feitos else "") + n
 
 

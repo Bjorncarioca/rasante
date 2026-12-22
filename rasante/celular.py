@@ -3,7 +3,8 @@ python -m rasante.celular servir --pasta DADOS [--porta 8790]   ·   python -m r
 import argparse, base64, hashlib, io, json, os, queue, re, secrets, struct, sys, threading, time, traceback
 from difflib import SequenceMatcher
 from pathlib import Path
-from . import cofre, missoes, penas, pessoas, provedores, reflexos, travas
+from urllib.parse import quote
+from . import cofre, direto, missoes, penas, pessoas, provedores, reflexos, travas
 from .caderno import _gravar, _ler
 from .cerebro import SISTEMA, Foto
 from .motor import Motor
@@ -595,6 +596,10 @@ LIMPA_AVISOS = re.compile(reflexos.PEDE + r"(?:limpa|limpe|limpar|apaga|apague|a
 def ler(fala, apps, navegador, visivel, tela=None):
     """Os comandos curtos do celular, depois os de sempre. `tela`: a de agora, para saber em que aplicativo ela está."""
     f = re.sub(r" (?:por favor|ai|agora)$", "", " ".join(re.sub(r"[^\w\s]", " ", travas.liso(fala)).split()))
+    if d := direto.ler(fala, set(apps.rotulos)):               # rota, música e Bluetooth: o Android já sabe fazer, sem a IA olhar a tela
+        no_video = tela and tela.arvore.get("pacote") in (*VIDEOS, "com.lemon.lvoverseas") and any(direto.qual(a["abrir"]) == "tocar" for a in d) and not any(n in f for n in direto.TOCADORES)
+        if not no_video:                                       # no story, «coloca uma música» é a música do vídeo: quem olha a tela é a IA
+            return d, ""
     if tela and tela.arvore.get("pacote") in VIDEOS and (sobe := bool(PROXIMO.fullmatch(f)) or ANTERIOR.fullmatch(f) and 0) is not None and sobe is not False:
         l, a = tela.larg * tela.k, tela.alt * tela.k; y = (.74 * a, .2 * a) if sobe else (.3 * a, .84 * a); return [{"arrastar": (round(l / 2), round(y[0]), round(l / 2), round(y[1])), "nome": "Próximo" if sobe else "Anterior"}], ""
     if LIMPA_AVISOS.fullmatch(f):                              # puxa a bandeja já; quem acha o botão de limpar é a IA
@@ -808,8 +813,15 @@ class MotorCelular(Motor):
         return self.tem_voz and bool(self.jeito.get("so_eu"))
 
     def _ouvi(self, texto):
-        self.ultima = time.time(); self.so_de_fora = False; texto = nome_certo(texto)
-        if self._quer_sair(texto):
+        texto = nome_certo(texto); sai = self._quer_sair(texto)
+        if CHAMA.match(texto) and not travas.dispensou(texto):
+            self.so_de_fora, self.alheias = False, 0
+        elif not sai:
+            if not (dele := super()._comigo([(texto, True)])):      # conversa por perto, com ele aberto pelo assistente ou depois de várias falas com outra pessoa: só pelo nome
+                return
+            texto = dele[0][0]                                 # de outra pessoa só vale o «para»; o que veio emendado, não
+        self.ultima = time.time()
+        if sai:
             self.cancelar.set(); self.canal.enviar("fechar", texto="Até já."); return
         if travas.mandou_parar(texto):
             self.cancelar.set()
@@ -843,6 +855,12 @@ class MotorCelular(Motor):
     def _ia_em_dia(self):
         if self.voo and not self.voo.ativo and self.com_ia and self.com_ia != self._chave_da_ia():
             self.voo.cerebro = Tarde(self._ia)
+
+    def _pedido_de_fora(self):
+        return self.fazendo
+
+    def _comigo(self, n):                                     # aqui quem confere é o `_ouvi`, na hora em que a frase chega: depois dele o nome já saiu do texto
+        return n
 
     def _falas(self):
         n = super()._falas(); v = self.voo
@@ -878,8 +896,97 @@ class MotorCelular(Motor):
         elif q in ("diz", "ignorou", "cancelou", "tropecou", "ia_caiu", "sem_tela", "parou"):
             p.vai("feito" if q == "diz" else "não fez", (p.resposta if q == "diz" and not d else d if q == "diz" else {"cancelou": "ele mandou parar", "ignorou": "não entendi como um pedido"}.get(q, "não consegui terminar"))); self.fazendo = None
 
+    # ── rota, música e Bluetooth, sem IA ──
+    TOCA = 22                                                 # daqui em diante o aplicativo tem a tecla «Tocar» (0.9.9)
+    PLAY = {"play", "reproduzir", "tocar", "iniciar", "retomar"}; PAUSA = {"pause", "pausar", "pausa"}
+
+    def _itens(self):
+        t = self.tela; return (1, t.nomes()), (0, [t._caixa(x) for x in t._nos("d") if x["t"]])      # o que se clica, e o texto ao lado
+
+    def _achar(self, serve, segundos, menos=frozenset()):
+        """Espera aparecer na tela um item em que `serve(texto liso)` dá nota; volta o da maior nota, ou None. `menos`: itens da tela de antes, que não contam."""
+        t, fim = self.tela, time.perf_counter() + segundos
+        while True:
+            t.fio.pedir("arvore", 3, self.cancelar.is_set, desde=-1, mudar=0, parar=250)
+            if achados := sorted(((n, clica, -len(c[0]), c) for clica, l in self._itens() for c in l if tuple(c[:5]) not in menos and (n := serve(travas.liso(c[0]).strip()))), key=lambda a: a[:3]):      # o que se clica vale mais que o texto ao lado dele: a chave, e não o nome dela
+                return achados[-1][3]
+            if time.perf_counter() > fim:
+                return None
+            time.sleep(.12)
+
+    def _tocar_em(self, c):
+        self.tela.clicar(round(c[1] + c[3] / 2), round(c[2] + c[4] / 2))
+
+    def _direto(self, d):
+        """Faz a ordem, ou conta à IA até onde foi: ela segue dali, com a tela já aberta."""
+        q, x, t = direto.qual(d), direto.dado(d), self.tela
+        if q in ("rota", "navegar"):
+            t.abrir("https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=" + quote(x) + ("&dir_action=navigate" if q == "navegar" else "")); return None
+        if q == "waze":
+            t.abrir("https://waze.com/ul?navigate=yes&q=" + quote(x)); return None
+        if q == "tocar":
+            if self.versao >= self.TOCA:
+                try:
+                    t.tecla("Tocar " + x); return None         # o botão de mídia do próprio tocador: nada passa na frente dela
+                except ValueError:
+                    pass
+            t.abrir(x); c = self._achar(lambda s: 2 if s in self.PAUSA else 1 if s in self.PLAY else 0, 7)
+            if not c:
+                return "abri o tocador, mas não achei o botão de tocar"
+            if travas.liso(c[0]).strip() not in self.PAUSA:    # «Pausar» na tela: já está tocando
+                self._tocar_em(c)
+            return None
+        return self._bluetooth(x)
+
+    def _bluetooth(self, com):
+        """O caminho que a IA fazia no celular dele, de uma vez: os ajustes rápidos, o painel do Bluetooth, o aparelho."""
+        t, aparelho, ja = self.tela, lambda s: n if not s.startswith("bluetooth") and (n := direto.parecido(com, s)) >= .75 else 0, lambda s: "conectado" in s and "desconect" not in s or re.search(r"\bconnected\b", s)
+        ligado = self._bt_ligado()
+        if not com and ligado:
+            return None
+        chave = lambda s: ligado is not True and s in ("desativado", "off", "desligado") or ligado is False and s in ("use bluetooth", "usar bluetooth", "usar o bluetooth", "ativar bluetooth", "ativar o bluetooth")      # com ele ligado, a mesma chave desligaria
+        t.tecla("AjustesRapidos"); c = self._achar(lambda s: 2 if s == "bluetooth" else 1 if s.startswith("bluetooth") else 0, 3)
+        if not c:
+            return "abri os ajustes rápidos, mas não achei o Bluetooth"
+        atalhos = {tuple(x[:5]) for _, l in self._itens() for x in l}      # o painel demora a abrir: o «Desativado» do Wi-Fi ou o ladrilho «Som», que ainda estão na tela, não são dele
+        self._tocar_em(c); c = self._achar(lambda s: (aparelho(s) if com else 0) or (.1 if chave(s) else .05 if s in ("concluido", "done") else 0), 5, atalhos)
+        if c and chave(travas.liso(c[0]).strip()):
+            self._tocar_em(c); c = com and self._achar(aparelho, 6)
+        elif c and com and not aparelho(travas.liso(c[0]).strip()):      # o painel abriu, e a lista ainda se enche
+            c = self._achar(aparelho, 5)
+        if not com:
+            fim = time.perf_counter() + 2.5
+            while not self._bt_ligado() and time.perf_counter() < fim:
+                time.sleep(.15)
+            return self._fechar_painel() if self._bt_ligado() else "abri o painel do Bluetooth: confira se está ligado e feche"
+        if not c:
+            return f"abri o painel do Bluetooth, mas não achei «{travas.nome(com, 30)}» na lista"
+        if not ja(travas.liso(c[0])):                          # já conectado: tocar de novo desligaria
+            self._tocar_em(c)
+            if not self._achar(lambda s: 1 if ja(s) or "conectando" in s or "connecting" in s else 0, 6):
+                return f"toquei em «{travas.nome(c[0], 30)}», mas ainda não diz que conectou"
+        return self._fechar_painel()
+
+    def _fechar_painel(self):
+        if f := self._achar(lambda s: 1 if s in ("concluido", "done") else 0, .3):
+            self._tocar_em(f); time.sleep(.3)
+        for _ in range(3):                                     # o painel, e a bandeja por baixo dele: fica o que ela estava vendo antes
+            self.tela.tecla("Voltar"); time.sleep(.25); self.tela.fio.pedir("arvore", 3, self.cancelar.is_set, desde=-1, mudar=0, parar=250)
+            if not str(self.tela.arvore.get("pacote")).endswith("systemui"):
+                break
+        return None
+
+    def _bt_ligado(self):
+        """O aparelho diz se o Bluetooth está ligado (da 0.9.9 em diante). None = não se sabe."""
+        try:
+            return self.tela.tecla("BluetoothLigado") is None if self.versao >= self.TOCA else None
+        except ValueError:
+            return False
+
     # ── abrir ──
     def _abrir(self, o_que, fala, pode=False):
+        if isinstance(o_que, direto.Direto):
+            return self._direto(o_que)
         if o_que.startswith(("http://", "https://")):
             if not reflexos.dominio(o_que):
                 return "não abri: esse endereço tenta se passar por outro"
@@ -1018,7 +1125,7 @@ class MotorCelular(Motor):
         def correr():
             try:
                 self._estado("ouvindo")
-                v = self.voo = Voo(t, Tarde(self._ia), self._falas, self._avisar, parar=acabou, cancelar=self.cancelar, reflexo=lambda f, nav: ler(f, self.programas, nav, t.visivel, t), abrir=self._abrir, falando=o.aberta, respiro=o.respiro,
+                v = self.voo = Voo(t, Tarde(self._ia), self._falas, self._avisar, parar=acabou, cancelar=self.cancelar, reflexo=lambda f, nav: ler(f, self.programas, nav, t.visivel, t), abrir=self._abrir, falando=self._aberta, respiro=self._respiro,
                                    clique_em=reflexos.clique_em, site=self._site, habitos=self.habitos, quer_ler=reflexos.quer_ler, quer_achar=reflexos.quer_achar)
                 self._vale_o_jeito(); v.criar = self._criar; v.senha = self._senha_no_aparelho; v.calou = lambda: o.calou or time.perf_counter(); v.voar(lambda: False)
             except Exception as x:
@@ -1104,7 +1211,14 @@ def servir(pasta, porta=8790, casa="127.0.0.1", fabrica=None, segredo=None, apli
     from websockets.exceptions import ConnectionClosed
     from websockets.http11 import Response
     from websockets.sync.server import serve
-    porteiro, contas, motores, trava = Porteiro(pasta), Porteiro(pasta, "contas.json"), {}, threading.Lock(); fabrica = fabrica or (lambda quem: MotorCelular(Path(pasta) / quem["id"], _ler(Path(pasta) / "config.json")))
+    porteiro, contas, motores, trava = Porteiro(pasta), Porteiro(pasta, "contas.json"), {}, threading.Lock(); feito = fabrica or (lambda quem: MotorCelular(Path(pasta) / quem["id"], _ler(Path(pasta) / "config.json")))
+
+    def fabrica(quem):
+        """O iPhone tem o seu motor: lá não há tela para ver nem tocar."""
+        if quem.get("sistema") != "ios":
+            return feito(quem)
+        from .iphone import MotorIphone
+        return MotorIphone(Path(pasta) / quem["id"], _ler(Path(pasta) / "config.json"))
     do_lugar = os.environ.pop("RASANTE_GESTAO", ""); segredo = do_lugar if segredo is None else segredo; oficina = penas.Oficina(os.environ.pop("RASANTE_PENAS_CHAVE", ""), assinatura=penas.Assinatura(os.environ.pop("RASANTE_ASSINATURA", ""))); banco = os.environ.pop("RASANTE_BANCO_URL", ""), os.environ.pop("RASANTE_BANCO_JWT", ""); caixa = penas.Caixa(pasta, os.environ.pop("RASANTE_ASAAS_CHAVE", ""), os.environ.pop("RASANTE_ASAAS_TOKEN", ""), penas.banco_mestre(*banco) if all(banco) else None); gente = pessoas.Gente(pasta, (porteiro, contas), pessoas.carteiro(*(os.environ.pop(f"RASANTE_SMTP_{k}", "") for k in ("CASA", "PORTA", "USUARIO", "SENHA", "DE")))); caixa.dono = gente.dono; gente.caixa, gente.oficina = caixa, oficina; fios, esperas = {}, {}      # tirado do ambiente: os programas de IA que nascem daqui não o herdam. `fios`: quem está ligado agora, por aparelho
     aplicativo = Path(aplicativo or Path(pasta).parent / "rasante.apk")
 
@@ -1122,7 +1236,7 @@ def servir(pasta, porta=8790, casa="127.0.0.1", fabrica=None, segredo=None, apli
         if not texto:
             return devolve(400, {"erro": "pedido vazio"})
         de_pe = lambda v: 2 if (m := motores.get(v["id"])) and m.canal and not m.canal.caiu.is_set() else 1 if esperas.get(v["id"]) else 0
-        vistos = sorted(porteiro.aparelhos(), key=lambda v: (de_pe(v), v.get("visto", "")), reverse=True)      # o que está aberto, depois o que ouve o nome, depois o visto por último
+        vistos = sorted((v for v in porteiro.aparelhos() if v.get("sistema") != "ios"), key=lambda v: (de_pe(v), v.get("visto", "")), reverse=True)      # o que está aberto, depois o que ouve o nome, depois o visto por último
         if not vistos:
             return devolve(404, {"erro": "nenhum celular pareado"})
         q = vistos[0]
@@ -1247,6 +1361,8 @@ def servir(pasta, porta=8790, casa="127.0.0.1", fabrica=None, segredo=None, apli
                 if d.get("tipo") == "ola" and not linha:
                     if (velho := motores.get(qual)) and velho.canal:      # o mesmo aparelho ligou de novo: a conversa antiga acaba de vez antes de a nova começar
                         velho.canal.desligar(); velho.linha and velho.linha.join(8)
+                    if d.get("sistema") == "ios" and ws.quem.get("sistema") != "ios":
+                        porteiro.marcar(ws.senha, sistema="ios"); ws.quem = {**ws.quem, "sistema": "ios"}; motores.pop(qual, None)
                     with trava:
                         if not porteiro.quem(ws.senha):        # foi tirado entre ligar e começar
                             fio.desligar(); break

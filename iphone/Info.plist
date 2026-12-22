@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleURLTypes</key>
+	<array><dict><key>CFBundleURLName</key><string>com.rasante.app</string><key>CFBundleURLSchemes</key><array><string>rasante</string></array></dict></array>
+	<key>LSApplicationQueriesSchemes</key>
+	<array><string>comgooglemaps</string><string>waze</string><string>spotify</string><string>whatsapp</string><string>shortcuts</string></array>
+	<key>NSAppTransportSecurity</key>
+	<dict><key>NSAllowsLocalNetworking</key><true/></dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Para ouvir o que você pede. Só ouve com o Rasante aberto.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Para transformar o que você fala em pedido.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>Para achar o número de quem você quer chamar ou avisar. O número não sai deste iPhone.</string>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Para criar os lembretes que você pedir.</string>
+	<key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+	<string>Para pôr na agenda os compromissos que você pedir.</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>UILaunchScreen</key>
+	<dict/>
+</dict>
+</plist>

@@ -4,5 +4,6 @@
     <application android:label="@string/rotulo" android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar">
         <activity android:name=".Palco" android:exported="true" android:windowSoftInputMode="adjustResize" android:launchMode="singleTask"><intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter></activity>
         <activity android:name=".Ecoa" android:exported="true" />
+        <receiver android:name=".Toca" android:exported="true"><intent-filter><action android:name="android.intent.action.MEDIA_BUTTON" /></intent-filter></receiver>
     </application>
 </manifest>
