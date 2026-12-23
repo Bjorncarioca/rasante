@@ -311,7 +311,7 @@ function comandoDeEntrar(p) {
   try { for (const v of fs.readdirSync(raiz).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))) tem.unshift(path.join(raiz, v, 'bin/antigravity.exe')); } catch { /* não tem o OpenBot */ } const c = tem.find((f) => fs.existsSync(f)); return c ? `""${c}" login"` : p.entrar;
 }
 ipcMain.handle('licencas', () => mac.licencas());
-ipcMain.handle('licenca-pedir', (_, q) => mac.pedirLicenca(String(q)));
+ipcMain.handle('licenca-pedir', (_, q) => { mac.soltarAntiga(String(q), cfg.licenca_limpa, (s) => { try { gravar({ ...cfg, licenca_limpa: s }); } catch { /* disco cheio: vale até fechar */ } }); return mac.pedirLicenca(String(q)); });
 ipcMain.handle('provedor-entrar', (_, id) => { const p = CATALOGO.find((x) => x.id === id); if (MAC && p?.entrar) return mac.noTerminal(p.nome, p.entrar); if (p?.entrar) spawn('cmd.exe', ['/d', '/c', `start "${p.nome}" cmd.exe /k ${comandoDeEntrar(p)}`], { detached: true, stdio: 'ignore', windowsHide: true, windowsVerbatimArguments: true }).unref(); return !!p?.entrar; });
 ipcMain.handle('motor', (_, m) => { if (['provedores', 'provar'].includes(m?.tipo)) { if (!linha) return false; mandar({ tipo: m.tipo, ...(Array.isArray(m.quais) ? { quais: m.quais.map(String) } : {}), ...(m.id ? { id: String(m.id) } : {}) }); return true; } if (!DA_VOZ.has(m?.tipo)) return false; if (m.tipo === 'cadastro' && aberto) fechar(); if (JSON.stringify(m).length > 12000) return false; mandarJa(m); return true; });
 // ── a aba «Senhas»: o cofre é do motor. Daqui só vai a pergunta e volta a resposta; com uma senha à vista, o painel sai da foto da IA e das gravações de tela ──

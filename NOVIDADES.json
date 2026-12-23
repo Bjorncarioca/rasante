@@ -1,5 +1,16 @@
 [
  {
+  "versao": "1.3.3",
+  "data": "2026-12-23",
+  "itens": [
+   {
+    "tipo": "corrigido",
+    "texto": "No Mac: dá para liberar de novo a Gravação de Tela e a Acessibilidade depois de reinstalar",
+    "detalhe": "Quem instalava por cima ficava com a chave ligada nos Ajustes, mas o Mac ainda guardava a permissão do Rasante antigo, e ele dizia que não via a tela. Se o painel mostrar «Liberar», clique: ele apaga a permissão velha e abre os Ajustes. Ligue a chave do Rasante nas duas telas. Na Gravação de Tela, deixe o Mac abrir o Rasante de novo."
+   }
+  ]
+ },
+ {
   "versao": "1.3.2",
   "data": "2026-12-22",
   "itens": [

@@ -11,6 +11,22 @@ function licencas() {
   if (!MAC) return null;
   return { microfone: systemPreferences.getMediaAccessStatus('microphone') === 'granted', tela: systemPreferences.getMediaAccessStatus('screen') === 'granted', controle: systemPreferences.isTrustedAccessibilityClient(false) };
 }
+// O Mac prende a Gravação de Tela e a Acessibilidade à assinatura do aplicativo. Sem conta da Apple, a assinatura é o próprio conteúdo (cdhash) e muda a cada instalador:
+// a chave continua ligada nos Ajustes, mas vale para o Rasante antigo, e desligar e ligar não conserta (23/12/2026: 1.2.0 -> 1.3.1). Só apagando a entrada o Mac pergunta de novo.
+const SERVICO = { tela: 'ScreenCapture', controle: 'Accessibility' }, DONO = 'br.com.rasante.app';
+/** A assinatura do Rasante instalado. '' = não é o Rasante.app, a assinatura é fixa (aí a licença sobrevive à troca) ou não deu para saber. */
+function assinatura() {
+  const pacote = path.resolve(process.execPath, '../../..'); if (path.basename(pacote) !== 'Rasante.app') return '';
+  try { return (spawnSync('/usr/bin/codesign', ['-d', '-r-', pacote], { encoding: 'utf8', timeout: 5000 }).stdout || '').match(/cdhash H"([0-9a-f]+)"/)?.[1] || ''; } catch { return ''; }
+}
+/** No clique em «Liberar»: a licença negada sai da lista do Mac, para ele perguntar de novo pelo Rasante de agora. Uma vez por assinatura, para nunca apagar a que a pessoa acabou de dar e só vale ao reabrir.
+ * Nunca na abertura: ali um «negado» passageiro apagaria a licença boa de quem não pediu nada. Não libera nada: quem liga a chave é a pessoa.
+ * `ja` = {tela, controle}: a assinatura em que cada uma foi limpa. `guarda` vem antes da limpeza, porque o Mac pode fechar o programa ao mexer na licença. */
+function soltarAntiga(qual, ja, guarda) {
+  if (!MAC || !SERVICO[qual] || licencas()[qual]) return false; const a = assinatura(); if (!a || (ja || {})[qual] === a) return false;
+  guarda({ ...ja, [qual]: a }); if (spawnSync('/usr/bin/tccutil', ['reset', SERVICO[qual], DONO], { timeout: 5000 }).status === 0) return true;
+  guarda({ ...ja }); return false;
+}
 /** Pede a licença do jeito do Mac e abre a tela de Ajustes certa: é lá que a pessoa liga a chave do Rasante. */
 async function pedirLicenca(qual) {
   if (!MAC || !PAINEL[qual]) return null;
@@ -32,4 +48,4 @@ function noTerminal(nome, comando) {
   const f = path.join(app.getPath('temp'), `rasante-${nome.replace(/\W+/g, '')}.command`); fs.writeFileSync(f, `#!/bin/zsh -l\nexport PATH=${JSON.stringify(caminhoDosProgramas())}\nclear\n${comando}\n`, { mode: 0o755 }); execFile('/usr/bin/open', [f]); return true;
 }
 
-module.exports = { MAC, licencas, pedirLicenca, caminhoDosProgramas, noTerminal };
+module.exports = { MAC, licencas, pedirLicenca, soltarAntiga, caminhoDosProgramas, noTerminal };
